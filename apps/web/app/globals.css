@@ -113,6 +113,8 @@
   --color-good: var(--good);
   --color-easy: var(--easy);
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', Roboto, sans-serif;
+  /* Question text: Latin in Times New Roman, Hangul falls through to Pretendard (none of the serif faces carry Hangul). */
+  --font-prose: 'Times New Roman', Times, Tinos, 'Liberation Serif', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
@@ -290,6 +292,7 @@ input[type='checkbox'] {
 
 /* Prose rendered from question markdown */
 .prose-q {
+  font-family: var(--font-prose);
   font-size: 1.0625rem;
   line-height: 1.7;
   overflow-wrap: break-word;
