@@ -6,6 +6,37 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Times New Roman for Latin in question text, scaled 110% so its smaller x-height sits level with Pretendard Hangul.
+   Separate faces per weight/style so bold and italic use the real cuts instead of synthesized ones. */
+@font-face {
+  font-family: 'Recall Serif';
+  src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Times-Roman'), local('Tinos'), local('Tinos-Regular'), local('Liberation Serif'), local('LiberationSerif');
+  font-weight: 100 549;
+  font-style: normal;
+  size-adjust: 110%;
+}
+@font-face {
+  font-family: 'Recall Serif';
+  src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Times-Bold'), local('Tinos Bold'), local('Tinos-Bold'), local('Liberation Serif Bold'), local('LiberationSerif-Bold');
+  font-weight: 550 900;
+  font-style: normal;
+  size-adjust: 110%;
+}
+@font-face {
+  font-family: 'Recall Serif';
+  src: local('Times New Roman Italic'), local('TimesNewRomanPS-ItalicMT'), local('Times-Italic'), local('Tinos Italic'), local('Tinos-Italic'), local('Liberation Serif Italic'), local('LiberationSerif-Italic');
+  font-weight: 100 549;
+  font-style: italic;
+  size-adjust: 110%;
+}
+@font-face {
+  font-family: 'Recall Serif';
+  src: local('Times New Roman Bold Italic'), local('TimesNewRomanPS-BoldItalicMT'), local('Times-BoldItalic'), local('Tinos Bold Italic'), local('Tinos-BoldItalic'), local('Liberation Serif Bold Italic'), local('LiberationSerif-BoldItalic');
+  font-weight: 550 900;
+  font-style: italic;
+  size-adjust: 110%;
+}
+
 /* ---------------------------------------------------------------------------
    Recall Studio design tokens
    Ground: a cool paper white; ink: deep slate. One accent (petrol teal) for
@@ -114,7 +145,7 @@
   --color-easy: var(--easy);
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', Roboto, sans-serif;
   /* Question text: Latin in Times New Roman, Hangul falls through to Pretendard (none of the serif faces carry Hangul). */
-  --font-prose: 'Times New Roman', Times, Tinos, 'Liberation Serif', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --font-prose: 'Recall Serif', 'Times New Roman', Times, Tinos, 'Liberation Serif', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);

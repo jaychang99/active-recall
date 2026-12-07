@@ -15,7 +15,7 @@ Tokens live in `apps/web/app/globals.css` (`:root` for light, `.dark` for dark) 
 Rules: color goes on data and state, not chrome. Correct/incorrect are always paired with an icon and a text label. One accent; no gradients, no glass.
 
 ## Type
-UI family: **Pretendard Variable** (self-hosted via npm, Korean + Latin), system sans fallback. Question text (`.prose-q`, `--font-prose`) sets Latin in **Times New Roman** (Times/Tinos/Liberation Serif fallbacks); Hangul falls through to Pretendard. Mono = system mono for JSON/code only. Scale: 12 / 13 / 14 / 15 / 17–19 (question prompt) / 20 (page title) / 24 (stat). Body line-height 1.55; question prose 1.7; measure ≤ 840px.
+UI family: **Pretendard Variable** (self-hosted via npm, Korean + Latin), system sans fallback. Question text (`.prose-q`, `--font-prose`) sets Latin in **Times New Roman** via the `Recall Serif` local() alias at `size-adjust: 110%` (Times/Tinos/Liberation Serif fallbacks); Hangul falls through to Pretendard. Mono = system mono for JSON/code only. Scale: 12 / 13 / 14 / 15 / 17–19 (question prompt) / 20 (page title) / 24 (stat). Body line-height 1.55; question prose 1.7; measure ≤ 840px.
 
 ## Layout
 - Shell: fixed 240px sidebar with its own viewport-height scroll area (hidden in Study/Exam focus mode), 56px top bar with global actions (Copy LLM prompt, shortcuts, theme). Deck/subject disclosure menus show up to five recently reviewed active items and a link to the full list; mobile uses the same menus in the drawer.
