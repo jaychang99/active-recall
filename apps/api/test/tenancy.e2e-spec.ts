@@ -148,7 +148,7 @@ describe('account deletion', () => {
   beforeAll(async () => { ctx = await createApp(); });
   afterAll(async () => { await ctx.app.close(); });
 
-  /** One row (at least) in every user-owned table: import, subject, review + note + LLM link, session + practice, exam + responses, settings, share. */
+  /** One row (at least) in every user-owned table: import, subject, review + note + LLM link, session + practice, exam + responses, settings, share, AI credential. */
   async function populate(name: 'a' | 'b') {
     const as = ctx.as(name);
     const deckId = (await as.post('/imports/commit').send({ batch: exampleBatch() }).expect(200)).body.deckId;
@@ -166,6 +166,8 @@ describe('account deletion', () => {
     await as.patch('/settings').send({ newCardsPerDay: 7 }).expect(200);
     await as.post('/prompt-library').send({ kind: 'preset', name: '삭제 검증', options: promptOptionsFixture }).expect(201);
     await as.post('/shares').send({ kind: 'deck', deckId, emails: [name === 'a' ? 'b@test.local' : 'a@test.local'] }).expect(201);
+    // Saving a key through the API needs a live provider call, so the (opaque) encrypted row is written directly.
+    await ctx.prisma.aiCredential.create({ data: { userId: uid, provider: 'anthropic', ciphertext: 'v1:test', keyHint: '…test', active: true } });
     return uid;
   }
 
@@ -189,6 +191,7 @@ describe('account deletion', () => {
       settings: await p.appSettings.count(where),
       promptSnapshots: await p.promptSnapshot.count(where),
       shares: await p.share.count(where),
+      aiCredentials: await p.aiCredential.count(where),
     };
   }
 
