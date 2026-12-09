@@ -37,6 +37,7 @@ import { LlmLinksPanel } from './llm-links';
 import { AiEssayGrade, AiExplainPanel } from './ai-assist';
 import { AttemptCounters, AttemptCountersHelp } from './attempt-counters';
 import { LoadingState } from '@/components/ui/loading';
+import { useCelebrateCorrect } from './celebrate';
 
 export interface StudyParams {
   scope: string; // deck id or 'all'
@@ -379,6 +380,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
 
   const registerDigitHandler = useCallback((fn: ((n: number) => void) | null) => { digitHandler.current = fn; }, []);
 
+  const celebrate = useCelebrateCorrect();
   const gradeMut = useMutation({
     mutationFn: async ({ payload }: { payload: AnswerPayload | null; revealed: boolean }) => {
       if (!item) throw new Error('no item');
@@ -388,6 +390,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
     },
     onSuccess: (res, { payload, revealed }) => {
       setGrade(res);
+      if (!revealed && res.grade.isCorrect === true) celebrate();
       setPhase('submitted');
       if (!item) return;
       const key = keyOf(item);

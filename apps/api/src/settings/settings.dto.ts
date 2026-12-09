@@ -21,6 +21,8 @@ export class UpdateSettingsDto {
   @IsOptional() @IsBoolean() revealMetaOnAnswer?: boolean;
   @IsOptional() @IsBoolean() blockEasyWhenWrong?: boolean;
   @IsOptional() @IsBoolean() dockActionsDesktop?: boolean;
+  @IsOptional() @IsBoolean() celebrateCorrect?: boolean;
+  @IsOptional() @IsBoolean() celebrateIntroSeen?: boolean;
   @IsOptional() @IsIn(['plain', 'scored']) essayAnswerView?: string;
   @IsOptional() @IsIn(['deck', 'random']) newCardOrder?: string;
   @IsOptional() @IsInt() @Min(0) @Max(STUDY_SETTING_MAX) dailyReviewGoal?: number;
