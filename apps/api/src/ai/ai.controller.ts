@@ -61,6 +61,10 @@ export class AiController {
     return this.ai.update(user.id, provider(p), dto);
   }
 
+  @Get('credentials/:provider/models') models(@CurrentUser() user: AuthUser, @Param('provider') p: string) {
+    return this.ai.models(user.id, provider(p));
+  }
+
   @Delete('credentials/:provider') remove(@CurrentUser() user: AuthUser, @Param('provider') p: string) {
     return this.ai.remove(user.id, provider(p));
   }

@@ -61,7 +61,12 @@ function setup(master: Buffer | null = randomBytes(32)) {
       ? { model: 'claude-test', content: [{ type: 'text', text: '{"criteria":[{"index":0,"points":2,"comment":"ok"}],"feedback":"good","missing":[]}' }], usage: { input_tokens: 10, output_tokens: 5 } }
       : url.includes('/chat/completions')
         ? { model: 'gpt-test', choices: [{ message: { content: 'Because Y.' } }] }
-        : url.includes('/auth/keys') ? { key: 'sk-or-v1-fromoauth9999' } : {},
+        : url.includes('/auth/keys') ? { key: 'sk-or-v1-fromoauth9999' }
+          : url.startsWith('https://api.anthropic.com/v1/models')
+            ? { data: [{ id: 'claude-old', display_name: 'Old', created_at: '2025-01-01' }, { id: 'claude-new', display_name: 'New', created_at: '2026-06-01' }] }
+            : url === 'https://api.openai.com/v1/models'
+              ? { data: [{ id: 'gpt-5.5', created: 2 }, { id: 'text-embedding-3-large', created: 3 }, { id: 'gpt-4o-realtime', created: 4 }, { id: 'o4-mini', created: 1 }] }
+              : {},
   );
   tables.Question!.push({ id: 'qa', userId: 'alice', deletedAt: null, payloadJson: essay });
   tables.Question!.push({ id: 'qb', userId: 'bob', deletedAt: null, payloadJson: essay });
@@ -94,6 +99,19 @@ describe('AiService', () => {
     expect((await svc.status('bob')).credentials).toEqual([]);
     // And Alice cannot reach Bob's question with her key.
     await expect(svc.gradeEssay('alice', 'qb', 'X')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
+  });
+
+  it("lists models with the caller's own key for that provider only", async () => {
+    const { svc, calls } = setup();
+    await svc.saveKey('alice', 'anthropic', 'sk-ant-alice-key-1111');
+    await svc.saveKey('alice', 'openai', 'sk-alice-openai-2222');
+    const a = await svc.models('alice', 'anthropic');
+    expect(a.models.map((m) => m.id)).toEqual(['claude-new', 'claude-old']);
+    expect(calls.at(-1)!.headers['x-api-key']).toBe('sk-ant-alice-key-1111');
+    const o = await svc.models('alice', 'openai');
+    expect(o.models.map((m) => m.id)).toEqual(['gpt-5.5', 'o4-mini']); // chat models only
+    expect(calls.at(-1)!.headers.authorization).toBe('Bearer sk-alice-openai-2222');
+    await expect(svc.models('bob', 'anthropic')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
   });
 
   it("refuses a ciphertext moved into another user's row", async () => {

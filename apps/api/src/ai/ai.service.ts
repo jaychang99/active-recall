@@ -3,7 +3,7 @@ import { gradeAnswer, type AnswerPayload, type EssayQuestion, type Question } fr
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiError } from '../common/api-error';
 import { CredentialCryptoError, decryptCredential, encryptCredential, keyHint, loadMasterKey } from './credential-crypto';
-import { AI_PROVIDERS, DEFAULT_MODELS, PROVIDER_LABEL, chat, exchangeOpenRouterCode, verifyKey, type AiProvider } from './ai-providers';
+import { AI_PROVIDERS, DEFAULT_MODELS, PROVIDER_LABEL, chat, exchangeOpenRouterCode, listModels, verifyKey, type AiProvider } from './ai-providers';
 import { essayGradePrompt, explainPrompt, parseEssayGrade, type ExplainTurn } from './ai-prompts';
 
 type Fetch = typeof fetch;
@@ -97,10 +97,17 @@ export class AiService {
     return this.status(userId);
   }
 
-  /** The caller's own active key, decrypted for one call. */
-  private async activeCredential(userId: string) {
+  /** The models the caller's own credential for `provider` can use (listed live with that key). */
+  async models(userId: string, provider: AiProvider) {
+    const cred = await this.credential(userId, provider);
+    return { provider, defaultModel: DEFAULT_MODELS[provider], current: cred.model, models: await listModels(provider, cred.key, this.fetchImpl) };
+  }
+
+  /** The caller's own key (the active one, or the given provider's), decrypted for one call. */
+  private async credential(userId: string, only?: AiProvider) {
     const master = this.requireMasterKey();
-    const row = await this.prisma.aiCredential.findFirst({ where: { userId, active: true, deletedAt: null } });
+    const row = await this.prisma.aiCredential.findFirst({ where: only ? { userId, provider: only, deletedAt: null } : { userId, active: true, deletedAt: null } });
+    if (!row && only) throw ApiError.notFound('AI credential', only);
     if (!row) throw new ApiError(HttpStatus.PRECONDITION_FAILED, 'AI_NOT_CONNECTED', '설정에서 AI를 먼저 연결하세요 (OpenRouter 로그인 또는 API 키).');
     const provider = row.provider as AiProvider;
     try {
@@ -113,7 +120,7 @@ export class AiService {
   }
 
   private async run(userId: string, system: string, user: string, maxTokens: number) {
-    const cred = await this.activeCredential(userId);
+    const cred = await this.credential(userId);
     const res = await chat({ provider: cred.provider, key: cred.key, model: cred.model, system, user, maxTokens }, this.fetchImpl);
     await this.prisma.aiCredential.updateMany({ where: { userId, id: cred.id }, data: { lastUsedAt: new Date() } });
     this.log.log(`ai call user=${userId} provider=${cred.provider} model=${res.model} in=${res.usage.inputTokens ?? '?'} out=${res.usage.outputTokens ?? '?'}`);

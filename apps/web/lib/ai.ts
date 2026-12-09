@@ -1,5 +1,6 @@
 'use client';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { api } from './api';
 
 /** Mirrors GET /ai/status. The key itself never leaves the API; only its last four characters do. */
@@ -24,6 +25,27 @@ export const AI_STATUS_KEY = ['ai-status'] as const;
 export function useAiStatus() {
   return useQuery({ queryKey: AI_STATUS_KEY, queryFn: () => api<AiStatus>('/ai/status'), staleTime: 5 * 60_000 });
 }
+
+export interface AiModelInfo { id: string; name: string }
+export interface AiModelList { provider: AiProvider; defaultModel: string; current: string; models: AiModelInfo[] }
+
+/** Models the user's own key for `provider` can call, listed live by the API with that key. */
+export function useAiModels(provider: AiProvider, enabled = true) {
+  return useQuery({ queryKey: ['ai-models', provider], queryFn: () => api<AiModelList>(`/ai/credentials/${provider}/models`), enabled, staleTime: 60 * 60_000, retry: false });
+}
+
+/** Changes the provider (and optionally the model) the AI features use. */
+export function useUpdateAiCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { provider: AiProvider; model?: string | null; active?: boolean }) => api<AiStatus>(`/ai/credentials/${v.provider}`, { method: 'PATCH', json: { model: v.model, active: v.active } }),
+    onSuccess: (s) => qc.setQueryData(AI_STATUS_KEY, s),
+    onError: (e: Error) => toast.error('AI 설정 저장 실패', { description: e.message }),
+  });
+}
+
+/** The model a credential actually uses: the user's choice, else the provider default. */
+export const effectiveModel = (c: Pick<AiCredentialInfo, 'model' | 'defaultModel'>) => c.model ?? c.defaultModel ?? '';
 
 // ---- OpenRouter OAuth (PKCE) ----
 const VERIFIER_KEY = 'recall.openrouter.pkce';

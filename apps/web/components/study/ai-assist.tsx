@@ -5,15 +5,42 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { AnswerPayload } from '@recall/contracts';
 import { api, type NotesResponse } from '@/lib/api';
-import { useAiStatus, type AiExplanation, type EssayGradeSuggestion } from '@/lib/ai';
+import { effectiveModel, useAiStatus, useUpdateAiCredential, type AiExplanation, type AiProvider, type EssayGradeSuggestion } from '@/lib/ai';
 import { Markdown } from '@/components/questions/markdown';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import Link from '@/components/ui/navigation-link';
 import { cn } from '@/lib/utils';
 
-function ModelLine({ provider, model }: { provider: string; model: string }) {
-  return <span className="text-[11px] text-ink-3">{provider} · <span className="font-mono">{model}</span> · 내 키로 요청</span>;
+/**
+ * Which of the user's own connections answers, switchable in place when more than one is connected.
+ * `usedModel` is what the provider reported for the last answer (it can be more specific than the setting).
+ */
+function AiSource({ usedModel }: { usedModel?: string }) {
+  const status = useAiStatus();
+  const update = useUpdateAiCredential();
+  const s = status.data;
+  if (!s?.active) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3" data-testid="ai-source">
+      {s.credentials.length > 1 ? (
+        <Select
+          aria-label="답할 AI 선택"
+          className="h-7 px-1.5 text-[12px]"
+          value={s.active.provider}
+          disabled={update.isPending}
+          onChange={(e) => update.mutate({ provider: e.target.value as AiProvider, active: true })}
+          data-testid="ai-source-select"
+        >
+          {s.credentials.map((c) => <option key={c.provider} value={c.provider}>{c.label} · {effectiveModel(c)}</option>)}
+        </Select>
+      ) : (
+        <span>{s.active.label} · <span className="font-mono">{usedModel ?? s.active.model}</span></span>
+      )}
+      <span>· 내 키로 요청 ·</span>
+      <Link href="/settings#ai" className="underline underline-offset-2 hover:text-ink">모델 바꾸기</Link>
+    </span>
+  );
 }
 
 /** Appends text to the current round's note (creating it), without touching what is already written. */
@@ -47,7 +74,7 @@ export function AiEssayGrade({ questionId, text, canApply, onApply }: { question
     <section className="rounded-lg border border-line bg-elevated p-4" data-testid="ai-essay-grade" aria-label="AI 채점 제안">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Sparkles className="h-3.5 w-3.5 text-accent" /> AI 채점 제안</h3>
-        {g ? <ModelLine provider={status.data.active.label} model={g.model} /> : null}
+        <AiSource usedModel={g?.model} />
         <div className="ml-auto flex gap-1.5">
           <Button size="sm" variant={g ? 'ghost' : 'secondary'} loading={grade.isPending} loadingLabel="AI가 채점 중…" disabled={!text.trim()} onClick={() => grade.mutate()} data-testid="ai-essay-grade-btn">{g ? '다시 채점' : 'AI로 채점'}</Button>
           {g && canApply ? <Button size="sm" variant="primary" onClick={() => { onApply(g.criteria.map((c) => c.points)); toast.success('AI 점수를 루브릭에 적용했습니다'); }} data-testid="ai-essay-apply">점수 적용</Button> : null}
@@ -103,7 +130,6 @@ export function AiExplainPanel({ questionId, round, answer, allowNotes }: { ques
       </p>
     );
   }
-  const active = status.data.active;
   if (turns.length === 0 && !ask.isPending) {
     return (
       <div className="flex flex-wrap items-center gap-2" data-testid="ai-explain">
@@ -112,6 +138,7 @@ export function AiExplainPanel({ questionId, round, answer, allowNotes }: { ques
           <Input className="h-8 min-w-0 flex-1 text-[13px]" value={followUp} onChange={(e) => setFollowUp(e.target.value)} placeholder="또는 궁금한 점을 바로 물어보기" maxLength={2000} aria-label="AI에게 질문" />
           {followUp.trim() ? <Button size="sm" type="submit"><Send className="h-3.5 w-3.5" /></Button> : null}
         </form>
+        <AiSource />
       </div>
     );
   }
@@ -119,7 +146,7 @@ export function AiExplainPanel({ questionId, round, answer, allowNotes }: { ques
     <section className="rounded-lg border border-line bg-elevated p-4" data-testid="ai-explain" aria-label="AI 추가 해설">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Sparkles className="h-3.5 w-3.5 text-accent" /> AI 추가 해설</h3>
-        <ModelLine provider={active.label} model={turns.at(-1)?.res.model ?? active.model} />
+        <AiSource usedModel={turns.at(-1)?.res.model} />
       </div>
       <div className="space-y-4">
         {turns.map((t, i) => (

@@ -122,3 +122,43 @@ export async function exchangeOpenRouterCode(code: string, codeVerifier: string,
   if (!data?.key) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_UPSTREAM', 'OpenRouter가 키를 돌려주지 않았습니다. 다시 로그인하세요.');
   return data.key;
 }
+
+export interface AiModelInfo {
+  id: string;
+  name: string;
+}
+
+const MAX_MODELS = 400;
+// OpenAI's /v1/models also lists embedding, audio, image and moderation models; keep the ones that answer in chat.
+const OPENAI_CHAT = /^(gpt-|o\d|chatgpt-)/;
+const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|embedding|image|moderation|search|instruct|dall-e|whisper)/;
+
+/** The models the user's own key can call, newest first (fetched live with that key; nothing is cached). */
+export async function listModels(provider: AiProvider, key: string, fetchImpl: Fetch = fetch): Promise<AiModelInfo[]> {
+  if (provider === 'anthropic') {
+    const data = (await send(fetchImpl, 'https://api.anthropic.com/v1/models?limit=1000', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } })) as {
+      data?: { id: string; display_name?: string; created_at?: string }[];
+    };
+    return (data?.data ?? [])
+      .slice()
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      .slice(0, MAX_MODELS)
+      .map((m) => ({ id: m.id, name: m.display_name || m.id }));
+  }
+  if (provider === 'openai') {
+    const data = (await send(fetchImpl, 'https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } })) as { data?: { id: string; created?: number }[] };
+    return (data?.data ?? [])
+      .filter((m) => OPENAI_CHAT.test(m.id) && !OPENAI_NOT_CHAT.test(m.id))
+      .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+      .slice(0, MAX_MODELS)
+      .map((m) => ({ id: m.id, name: m.id }));
+  }
+  const data = (await send(fetchImpl, 'https://openrouter.ai/api/v1/models', { headers: { authorization: `Bearer ${key}` } })) as {
+    data?: { id: string; name?: string; created?: number; architecture?: { output_modalities?: string[] } }[];
+  };
+  return (data?.data ?? [])
+    .filter((m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text'))
+    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+    .slice(0, MAX_MODELS)
+    .map((m) => ({ id: m.id, name: m.name || m.id }));
+}
