@@ -21,6 +21,7 @@ import { SharesModule } from './shares/shares.module';
 import { PromptsModule } from './prompts/prompts.module';
 import { LlmLinksModule } from './llm-links/llm-links.module';
 import { StudySessionsModule } from './study-sessions/study-sessions.module';
+import { AiModule } from './ai/ai.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { StudySessionsModule } from './study-sessions/study-sessions.module';
     PromptsModule,
     LlmLinksModule,
     StudySessionsModule,
+    AiModule,
   ],
   controllers: [HealthController, SchemasController],
 })

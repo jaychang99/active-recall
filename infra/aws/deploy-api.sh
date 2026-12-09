@@ -7,7 +7,7 @@
 #   pnpm deploy:api         builds apps/api/lambda-dist/lambda.zip and runs this script
 #
 # Overridable: AWS_REGION (default ap-northeast-1 — same region as a TiDB Cloud Starter in Tokyo),
-#              FUNCTION_NAME (recall-studio-api), MEMORY_MB (1024), TIMEOUT_S (30)
+#              FUNCTION_NAME (recall-studio-api), MEMORY_MB (1024), TIMEOUT_S (90 — AI grading/explanations wait on the provider)
 # First run (creates the IAM role, function and URL) needs an admin-ish identity; later runs only need
 # lambda:Get*/Update* on the function — that is what the GitHub Actions role has (.github/workflows/ci.yml).
 set -euo pipefail
@@ -17,7 +17,7 @@ REGION="${AWS_REGION:-ap-northeast-1}"
 FN="${FUNCTION_NAME:-recall-studio-api}"
 ROLE="${ROLE_NAME:-${FN}-role}"
 MEMORY="${MEMORY_MB:-1024}"
-TIMEOUT="${TIMEOUT_S:-30}"
+TIMEOUT="${TIMEOUT_S:-90}"
 ENV_FILE="infra/aws/.env.lambda"
 ZIP="apps/api/lambda-dist/lambda.zip"
 

@@ -87,6 +87,7 @@ jobs:
           DATABASE_URL="${{ secrets.DATABASE_URL }}"
           API_JWT_SECRET=${{ secrets.API_JWT_SECRET }}
           WEB_ORIGIN=${{ secrets.WEB_ORIGIN }}
+          AI_CREDENTIALS_KEY=${{ secrets.AI_CREDENTIALS_KEY }}
           EOF
       - name: Build bundle, smoke test, deploy
         run: bash infra/aws/deploy-api.sh

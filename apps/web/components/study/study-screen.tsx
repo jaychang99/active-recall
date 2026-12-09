@@ -34,6 +34,7 @@ import { StudyNav, type NavCell } from './study-nav';
 import { StudyRunner } from './study-runner';
 import { PreviousResponsesPanel, usePreviousResponses } from './previous-responses';
 import { LlmLinksPanel } from './llm-links';
+import { AiEssayGrade, AiExplainPanel } from './ai-assist';
 import { AttemptCounters, AttemptCountersHelp } from './attempt-counters';
 import { LoadingState } from '@/components/ui/loading';
 
@@ -816,7 +817,17 @@ export function StudyScreen({ params }: { params: StudyParams }) {
               </div>
             </div>
             {showPrevious ? <PreviousResponsesPanel id="previous-responses" question={item.question} answerKey={grade.answerKey ?? null} items={previous.items} loading={previous.query.isPending} error={previous.query.isError} onRetry={() => void previous.query.refetch()} hideRound={roundHidden} /> : null}
+            {item.question.type === 'essay' && !revealedBeforeAnswer && answer?.type === 'essay' ? (
+              <AiEssayGrade
+                key={`ai-grade:${cardKey}`}
+                questionId={item.questionId}
+                text={answer.text}
+                canApply={phase === 'submitted'}
+                onApply={(scores) => setAnswer((a) => (a?.type === 'essay' ? { ...a, selfScores: scores } : a))}
+              />
+            ) : null}
             <ExplanationPanel explanation={grade.explanation} source={item.question.source} meta={metaControl} open={showExplanation} />
+            <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} />
             {!isBrowse ? <LlmLinksPanel questionId={item.questionId} round={item.reviewRound} hideRound={roundHidden} /> : null}
             {phase === 'submitted' ? (
               <StudyActions dock={settings.dockActionsDesktop ? 'slide' : undefined}>{unrated ? (

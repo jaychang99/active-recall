@@ -18,6 +18,7 @@ import Link from '@/components/ui/navigation-link';
 import { PromptOptionsForm } from '@/components/prompt/prompt-options-form';
 import { PROMPT_DEFAULTS, changedKeys, resolvePromptOptions, toSavedDefaults } from '@/lib/prompt-options';
 import { META_KEYS, META_LABEL, META_SETTING, allPatch } from '@/components/questions/meta-mask';
+import { AiConnectionsPanel } from '@/components/settings/ai-connections-panel';
 
 function Row({ label, hint, children, id }: { label: string; hint?: string; children: React.ReactNode; id?: string }) {
   return (
@@ -141,6 +142,7 @@ export default function SettingsPage() {
           <Switch id="revealMetaOnAnswer" checked={form.revealMetaOnAnswer ?? false} onCheckedChange={(v) => set('revealMetaOnAnswer', v)} aria-label="정답 공개 시 모두 표시" />
         </Row>
       </Panel>
+      <AiConnectionsPanel />
       <Panel className="mb-6 px-5 py-2">
         <h2 className="pt-3 text-[13px] font-semibold text-ink-2">학습량</h2>
         <Row label="하루 새 카드 상한" hint="최대 100,000개." id="newCardsPerDay"><Input id="newCardsPerDay" type="number" {...STUDY_SETTING_LIMITS.newCardsPerDay} value={form.newCardsPerDay ?? 20} onChange={num('newCardsPerDay')} /></Row>
