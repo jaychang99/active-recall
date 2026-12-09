@@ -171,19 +171,21 @@ export class AiService {
 
   /**
    * One turn of the question's AI conversation. The saved thread (any review round) is the context, so round 3 and
-   * round 4 pick up where the last one stopped; the new turn is saved before it is returned. `clientHistory` is only
-   * used by older clients when nothing is saved yet.
+   * round 4 pick up where the last one stopped; the new turn is saved before it is returned. `viewSeed` is the card's
+   * on-screen shuffle seed: the prompt shows the question in screen order with screen labels, and each saved turn keeps
+   * its seed so a later round's prompt can show the numbering it used. `clientHistory` is only used by older clients
+   * when nothing is saved yet.
    */
-  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, clientHistory: ExplainTurn[] = [], reviewRound?: number) {
+  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, clientHistory: ExplainTurn[] = [], reviewRound?: number, viewSeed: string | null = null) {
     const q = await this.loadQuestion(userId, questionId);
     const round = await this.round(userId, questionId, reviewRound);
     const saved = await this.prisma.aiChatTurn.findMany({ where: { userId, questionId, deletedAt: null }, orderBy: { createdAt: 'desc' }, take: MAX_HISTORY_TURNS });
-    const history: ExplainTurn[] = saved.length ? saved.reverse().map((t) => ({ question: t.followUp, answer: t.text })) : clientHistory;
+    const history: ExplainTurn[] = saved.length ? saved.reverse().map((t) => ({ question: t.followUp, answer: t.text, reviewRound: t.reviewRound, viewSeed: t.viewSeed })) : clientHistory;
     const grade = answer ? gradeAnswer(q, answer) : null;
-    const prompt = explainPrompt(q, answer, grade, followUp, history);
+    const prompt = explainPrompt(q, answer, grade, followUp, history, viewSeed);
     const res = await this.run(userId, prompt.system, prompt.user, 4000);
     if (!res.text.trim()) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI가 빈 답을 돌려줬습니다. 다시 시도하세요.');
-    const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: followUp?.trim() || null, text: res.text.trim(), provider: res.provider, model: res.model } });
+    const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: followUp?.trim() || null, text: res.text.trim(), provider: res.provider, model: res.model, viewSeed } });
     return chatTurnView(turn);
   }
 

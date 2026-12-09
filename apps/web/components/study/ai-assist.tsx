@@ -150,9 +150,10 @@ export function AiEssayGrade({ questionId, round, text, canApply, onApply, hideR
 
 /**
  * Any question type, after submitting or revealing: the question's AI conversation. It is saved turn by turn and
- * belongs to the question, so a later review round shows the earlier exchange and continues it.
+ * belongs to the question, so a later review round shows the earlier exchange and continues it. `viewSeed` is the
+ * card's on-screen shuffle seed: the API rebuilds the screen order and labels from it, so "2번" means what is shown.
  */
-export function AiExplainPanel({ questionId, round, answer, allowNotes, hideRound = false }: { questionId: string; round: number; answer: AnswerPayload | null; allowNotes: boolean; hideRound?: boolean }) {
+export function AiExplainPanel({ questionId, round, viewSeed, answer, allowNotes, hideRound = false }: { questionId: string; round: number; viewSeed: string | null; answer: AnswerPayload | null; allowNotes: boolean; hideRound?: boolean }) {
   const status = useAiStatus();
   const qc = useQueryClient();
   const available = !!status.data?.available;
@@ -160,7 +161,7 @@ export function AiExplainPanel({ questionId, round, answer, allowNotes, hideRoun
   const [followUp, setFollowUp] = useState('');
   const appendNote = useAppendToNote(questionId, round);
   const ask = useMutation({
-    mutationFn: (q: string | null) => api<AiChatTurn>(`/ai/questions/${questionId}/explain`, { method: 'POST', json: { answerPayload: answer, followUp: q ?? undefined, reviewRound: round } }),
+    mutationFn: (q: string | null) => api<AiChatTurn>(`/ai/questions/${questionId}/explain`, { method: 'POST', json: { answerPayload: answer, followUp: q ?? undefined, reviewRound: round, viewSeed } }),
     onSuccess: (turn) => { qc.setQueryData<{ turns: AiChatTurn[] }>(aiChatKey(questionId), (d) => ({ turns: [...(d?.turns ?? []), turn] })); setFollowUp(''); },
     onError: (e: Error) => toast.error('AI 해설 실패', { description: e.message }),
   });

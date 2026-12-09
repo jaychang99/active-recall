@@ -2,7 +2,7 @@
  * Prompts for the two AI features and the parser for the grader's JSON. Pure functions (unit-tested).
  * The AI only suggests: essay scores are applied by the learner, and FSRS ratings stay theirs.
  */
-import type { AnswerPayload, EssayQuestion, GradeResult, Question } from '@recall/contracts';
+import { answerInLabels, onScreenQuestion, type AnswerPayload, type EssayQuestion, type GradeResult, type Question } from '@recall/contracts';
 
 export const MAX_ESSAY_CHARS = 20_000;
 export const MAX_FOLLOW_UP_CHARS = 2_000;
@@ -13,6 +13,28 @@ const MAX_HISTORY_ANSWER_CHARS = 6_000;
 export interface ExplainTurn {
   question?: string | null;
   answer: string;
+  /** Saved turns: the review round and on-screen view seed it was asked under (the numbering differs per round). */
+  reviewRound?: number;
+  viewSeed?: string | null;
+}
+
+const LABELED_LISTS = ['choices', 'reasons', 'left', 'right', 'items', 'categories', 'statements', 'rows'] as const;
+const LEGEND_TEXT_CHARS = 80;
+
+/**
+ * "1 = …, 2 = …" for every labeled list of the question as shown under `seed`; empty when the type shows no labels.
+ * Lets the model read an earlier turn that used another round's numbering.
+ */
+export function numberingLegend(q: Question, seed: string | null): string {
+  const shown = onScreenQuestion(q, seed, null) as unknown as Record<string, unknown>;
+  const lines: string[] = [];
+  for (const key of LABELED_LISTS) {
+    const list = shown[key];
+    if (!Array.isArray(list) || !list.every((x) => x && typeof x === 'object' && typeof (x as { label?: unknown }).label === 'string')) continue;
+    const entries = (list as { label: string; text?: unknown }[]).map((x) => `${x.label} = ${typeof x.text === 'string' ? x.text.replace(/\s+/g, ' ').slice(0, LEGEND_TEXT_CHARS) : '?'}`);
+    lines.push(`${key}: ${entries.join(' | ')}`);
+  }
+  return lines.join('\n');
 }
 
 export interface EssayGradeCriterion {
@@ -110,21 +132,33 @@ The learner just answered a question and wants a deeper explanation than the one
 Explain why the correct answer is correct, and if the learner's answer is wrong or partial, pinpoint the misunderstanding.
 Add one memorable way to remember it (a contrast, mnemonic or example) when it helps.
 Stay grounded in the question, its answer key and explanation; say so when something is uncertain instead of guessing.
-Answer in the same language as the question, in Markdown (GFM; LaTeX math with $...$ is supported). Keep it under about 300 words unless the learner asks for more.`;
+Answer in the same language as the question, in Markdown (GFM; LaTeX math with $...$ is supported). Keep it under about 300 words unless the learner asks for more.
+The learner sees the question exactly as given under "Question as shown on screen": its lists are in on-screen order and each entry's "label" is the number or letter printed next to it. Ids and the original order are internal; never mention them.
+The order of options changes every review round, so a number alone is ambiguous later. Whenever you refer to an option, statement, item, row or category, write its on-screen label in parentheses followed by a short paraphrase of its content, e.g. "(2) 서버가 SYN+ACK를 보낸다". Never refer to one by its number or letter alone.
+The bundled explanation may number options in their original order; do not copy its numbering, use the on-screen labels.
+Earlier turns may come from another review round with a different numbering; their numbering is listed with them. Follow the content, not the number, and answer with the current on-screen labels.`;
 
-/** `question` is the full stored question (the learner already saw its answer key after submitting or revealing). */
-export function explainPrompt(question: Question, answer: AnswerPayload | null, grade: GradeResult | null, followUp?: string, history: ExplainTurn[] = []) {
+/**
+ * `question` is the full stored question (the learner already saw its answer key after submitting or revealing).
+ * `viewSeed` is the on-screen shuffle seed of the current card (null = not shuffled): the prompt shows the question
+ * in that order with the screen's labels, so "2번" means what the learner sees.
+ */
+export function explainPrompt(question: Question, answer: AnswerPayload | null, grade: GradeResult | null, followUp?: string, history: ExplainTurn[] = [], viewSeed: string | null = null) {
   const verdict = !answer ? 'The learner revealed the answer without answering.' : grade?.isCorrect === true ? 'Graded correct.' : grade?.isCorrect === false ? 'Graded incorrect.' : 'Self-graded (no automatic verdict).';
+  const shown = onScreenQuestion(question, viewSeed, answer);
+  const inLabels = answerInLabels(shown, answer);
+  const legendNow = numberingLegend(question, viewSeed);
+  const earlier = history.slice(-MAX_HISTORY_TURNS).map((t) => {
+    const otherNumbering = t.viewSeed !== undefined && t.viewSeed !== viewSeed ? numberingLegend(question, t.viewSeed) : '';
+    const head = otherNumbering && otherNumbering !== legendNow ? `(asked in an earlier round${t.reviewRound ? ` (${t.reviewRound})` : ''}; the on-screen numbering then was:\n${otherNumbering})\n` : '';
+    return `## Learner\n${head}${t.question?.trim() ? t.question.trim().slice(0, MAX_FOLLOW_UP_CHARS) : 'Explain this question more deeply.'}\n## You\n${t.answer.slice(0, MAX_HISTORY_ANSWER_CHARS)}`;
+  });
   const user = [
-    `# Question (JSON, includes the answer key and bundled explanation)\n${JSON.stringify(question, null, 1)}`,
+    `# Question as shown on screen (JSON, includes the answer key and bundled explanation)\n${JSON.stringify(shown, null, 1)}`,
     `# Learner's answer\n${answer ? JSON.stringify(answer).slice(0, MAX_ESSAY_CHARS) : '(none)'}`,
+    inLabels ? `# In on-screen labels\nLearner: ${inLabels.mine ?? '(none)'}\nCorrect: ${inLabels.correct ?? '-'}` : null,
     `# Result\n${verdict}`,
-    history.length
-      ? `# Earlier in this conversation\n${history
-          .slice(-MAX_HISTORY_TURNS)
-          .map((t) => `## Learner\n${t.question?.trim() ? t.question.trim().slice(0, MAX_FOLLOW_UP_CHARS) : 'Explain this question more deeply.'}\n## You\n${t.answer.slice(0, MAX_HISTORY_ANSWER_CHARS)}`)
-          .join('\n\n')}`
-      : null,
+    earlier.length ? `# Earlier in this conversation\n${earlier.join('\n\n')}` : null,
     followUp?.trim() ? `# The learner asks\n${followUp.trim().slice(0, MAX_FOLLOW_UP_CHARS)}` : '# The learner asks\nExplain this question more deeply.',
   ]
     .filter(Boolean)

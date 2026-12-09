@@ -832,7 +832,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
               />
             ) : null}
             <ExplanationPanel explanation={grade.explanation} source={item.question.source} meta={metaControl} open={showExplanation} />
-            <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} hideRound={roundHidden} />
+            <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} viewSeed={viewSeed} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} hideRound={roundHidden} />
             {!isBrowse ? <LlmLinksPanel questionId={item.questionId} round={item.reviewRound} hideRound={roundHidden} /> : null}
             {phase === 'submitted' ? (
               <StudyActions dock={settings.dockActionsDesktop ? 'slide' : undefined}>{unrated ? (

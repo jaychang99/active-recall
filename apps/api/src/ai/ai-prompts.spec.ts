@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { EssayQuestion } from '@recall/contracts';
-import { essayGradePrompt, explainPrompt, extractJsonObject, parseEssayGrade } from './ai-prompts';
+import { gradeAnswer, viewChoices, type CategorizeQuestion, type EssayQuestion, type SingleChoiceQuestion } from '@recall/contracts';
+import { essayGradePrompt, explainPrompt, extractJsonObject, numberingLegend, parseEssayGrade } from './ai-prompts';
 
 const essay: EssayQuestion = {
   id: 'e1', type: 'essay', prompt: '광합성의 명반응과 암반응을 비교하시오.', difficulty: 3, tags: [],
@@ -73,5 +73,50 @@ describe('explainPrompt', () => {
     expect(p.user).toContain('Earlier in this conversation');
     expect(p.user.indexOf('첫 번째 해설')).toBeLessThan(p.user.indexOf('두 번째 해설'));
     expect(p.user).toContain('다른 예시로');
+  });
+
+  const tcp: SingleChoiceQuestion = {
+    id: 'tcp1', type: 'single_choice', prompt: 'TCP 3-way handshake의 두 번째 세그먼트는?', difficulty: 2, tags: [], explanation: { summary: '③ SYN+ACK가 정답' },
+    choices: [{ id: 'a', text: 'SYN' }, { id: 'b', text: 'ACK' }, { id: 'c', text: 'SYN+ACK' }, { id: 'd', text: 'FIN' }, { id: 'e', text: 'RST' }],
+    answer: { choiceId: 'c' },
+  };
+  /** A seed whose on-screen order differs from the canonical one (so the test proves the reordering). */
+  const seed = Array.from({ length: 50 }, (_, i) => `page-${i}:3`).find((s) => viewChoices(tcp, s).map((c) => c.id).join('') !== 'abcde')!;
+  const shownIds = (user: string) => [...user.matchAll(/"id": "([a-e])"/g)].map((m) => m[1]).join('');
+
+  it('shows choices in the on-screen order with the screen labels, and the answers in those labels', () => {
+    const answer = { type: 'single_choice' as const, choiceId: 'e' };
+    const p = explainPrompt(tcp, answer, gradeAnswer(tcp, answer), '2번은 왜 아닌가요?', [], seed);
+    const order = viewChoices(tcp, seed);
+    expect(shownIds(p.user)).toBe(order.map((c) => c.id).join(''));
+    const label = (id: string) => String(order.findIndex((c) => c.id === id) + 1);
+    expect(p.user).toContain(`Learner: ${label('e')} (RST)`);
+    expect(p.user).toContain(`Correct: ${label('c')} (SYN+ACK)`);
+    expect(p.user).toContain('Graded incorrect.');
+    // Unshuffled = canonical order, still labeled.
+    expect(shownIds(explainPrompt(tcp, answer, null, undefined, [], null).user)).toBe('abcde');
+  });
+
+  it('tells the model to name every option with its content, since numbering changes per round', () => {
+    const p = explainPrompt(tcp, null, null, undefined, [], seed);
+    expect(p.system).toMatch(/short paraphrase of its content/);
+    expect(p.system).toMatch(/Never refer to one by its number or letter alone/);
+    expect(p.system).toMatch(/do not copy its numbering/);
+  });
+
+  it("lists an earlier round's numbering next to a turn asked under another seed", () => {
+    const older = [{ question: '2번은요?', answer: '(2) ACK는 …', reviewRound: 1, viewSeed: null }, { question: '그럼?', answer: 'same screen', reviewRound: 3, viewSeed: seed }];
+    const p = explainPrompt(tcp, null, null, '정리해 줘', older, seed);
+    expect(p.user).toContain(`the on-screen numbering then was:\nchoices: 1 = SYN | 2 = ACK | 3 = SYN+ACK | 4 = FIN | 5 = RST`);
+    expect(p.user.match(/numbering then was/g)).toHaveLength(1); // the turn asked under the current seed needs none
+  });
+
+  it('keeps category names in the legend (they are the entries own label)', () => {
+    const cat: CategorizeQuestion = {
+      id: 'cat1', type: 'categorize', prompt: '분류', difficulty: 1, tags: [], explanation: { summary: 's' },
+      categories: [{ id: 'm', label: '포유류' }, { id: 'b', label: '조류' }],
+      items: [{ id: 'i1', text: '고래', categoryId: 'm' }],
+    };
+    expect(numberingLegend(cat, null)).toContain('categories: A = 포유류 | B = 조류');
   });
 });

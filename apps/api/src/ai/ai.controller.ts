@@ -38,6 +38,8 @@ class ExplainDto {
   @IsOptional() @IsString() @MaxLength(MAX_FOLLOW_UP_CHARS) followUp?: string;
   /** The review round the turn was asked in (recorded only; the thread spans every round). Default = the current round. */
   @IsOptional() @IsInt() @Min(1) reviewRound?: number;
+  /** The card's on-screen shuffle seed (null = unshuffled): the prompt shows the question in that order with its labels. */
+  @IsOptional() @IsString() @MaxLength(191) viewSeed?: string | null;
 }
 
 function provider(p: string): AiProvider {
@@ -87,7 +89,7 @@ export class AiController {
   }
 
   @Post('questions/:id/explain') explain(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ExplainDto) {
-    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? [], dto.reviewRound);
+    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? [], dto.reviewRound, dto.viewSeed ?? null);
   }
 
   @Get('questions/:id/chat') chat(@CurrentUser() user: AuthUser, @Param('id') id: string) {

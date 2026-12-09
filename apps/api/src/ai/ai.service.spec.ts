@@ -164,7 +164,8 @@ describe('AiService', () => {
   it('saves every AI conversation turn on the question and continues it in a later round', async () => {
     const { svc, tables, calls } = setup();
     await svc.connectOpenRouter('alice', 'code123', 'v'.repeat(43));
-    const first = await svc.explain('alice', 'qa', { type: 'essay', text: 'X' }, undefined, [], 1);
+    const first = await svc.explain('alice', 'qa', { type: 'essay', text: 'X' }, undefined, [], 1, 'page-1:1');
+    expect(tables.AiChatTurn![0]!.viewSeed).toBe('page-1:1');
     expect(first).toMatchObject({ reviewRound: 1, followUp: null, text: 'Because Y.', provider: 'openrouter' });
     // Two reviews later (round 3) the thread is still there and is sent as context.
     tables.ReviewLog!.push({ userId: 'alice', questionId: 'qa', undone: false, deletedAt: null }, { userId: 'alice', questionId: 'qa', undone: false, deletedAt: null });

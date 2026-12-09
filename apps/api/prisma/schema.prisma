@@ -571,6 +571,9 @@ model AiChatTurn {
   text        String    @db.Text
   provider    String    @db.VarChar(16)
   model       String    @db.VarChar(120)
+  /// The on-screen shuffle seed the turn was asked under (null = unshuffled), so later prompts can show the AI
+  /// that round's numbering next to it.
+  viewSeed    String?   @db.VarChar(191)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
