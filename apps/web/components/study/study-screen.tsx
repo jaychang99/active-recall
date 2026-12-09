@@ -824,13 +824,15 @@ export function StudyScreen({ params }: { params: StudyParams }) {
               <AiEssayGrade
                 key={`ai-grade:${cardKey}`}
                 questionId={item.questionId}
+                round={item.reviewRound}
+                hideRound={roundHidden}
                 text={answer.text}
                 canApply={phase === 'submitted'}
                 onApply={(scores) => setAnswer((a) => (a?.type === 'essay' ? { ...a, selfScores: scores } : a))}
               />
             ) : null}
             <ExplanationPanel explanation={grade.explanation} source={item.question.source} meta={metaControl} open={showExplanation} />
-            <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} />
+            <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} hideRound={roundHidden} />
             {!isBrowse ? <LlmLinksPanel questionId={item.questionId} round={item.reviewRound} hideRound={roundHidden} /> : null}
             {phase === 'submitted' ? (
               <StudyActions dock={settings.dockActionsDesktop ? 'slide' : undefined}>{unrated ? (

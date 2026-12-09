@@ -107,6 +107,8 @@ model User {
   sharesSent       Share[]           @relation("SharesSent")
   sharesAccepted   Share[]           @relation("SharesAccepted")
   aiCredentials    AiCredential[]
+  aiChatTurns      AiChatTurn[]
+  aiEssayGrades    AiEssayGrade[]
 
   @@unique([provider, providerSub])
   @@index([email])
@@ -163,6 +165,8 @@ model Question {
   reviews       ReviewLog[]
   notes         QuestionNote[]
   llmLinks      LlmAnswerLink[]
+  aiChatTurns   AiChatTurn[]
+  aiEssayGrades AiEssayGrade[]
   sessionItems  StudySessionItem[]
   examResponses ExamResponse[]
   practiceLogs  PracticeLog[]
@@ -553,4 +557,50 @@ model AiCredential {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
+}
+
+/// One turn of the learner's AI conversation about a question. The thread belongs to the question, not to a review
+/// round: round 3 and round 4 continue the same conversation (`reviewRound` only records when the turn was asked).
+/// `followUp` is the learner's question, null for the opening "explain this" request; `text` is the AI's answer.
+model AiChatTurn {
+  id          String    @id @default(cuid())
+  userId      String
+  questionId  String
+  reviewRound Int
+  followUp    String?   @db.Text
+  text        String    @db.Text
+  provider    String    @db.VarChar(16)
+  model       String    @db.VarChar(120)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([questionId, createdAt])
+}
+
+/// The AI's essay grading suggestion, saved automatically, one per question and review round (re-grading the same
+/// round replaces it). `resultJson` holds { criteria, total, maxScore, feedback, missing }. Only a suggestion:
+/// nothing here touches the self-assessment or the FSRS schedule.
+model AiEssayGrade {
+  id          String    @id @default(cuid())
+  userId      String
+  questionId  String
+  reviewRound Int
+  answerText  String    @db.Text
+  resultJson  Json
+  provider    String    @db.VarChar(16)
+  model       String    @db.VarChar(120)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, reviewRound])
+  @@index([userId])
 }

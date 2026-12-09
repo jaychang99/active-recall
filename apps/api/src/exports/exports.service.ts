@@ -37,7 +37,7 @@ export class ExportsService {
   /** Everything the user owns, as raw rows (ids included; `userId` stripped — restore injects the importing user). */
   async backup(userId: string) {
     const where = { userId };
-    const [decks, questions, cards, reviews, notes, sessions, practices, exams, responses, settings, subjects, questionSubjects, promptSnapshots, llmLinks] = await Promise.all([
+    const [decks, questions, cards, reviews, notes, sessions, practices, exams, responses, settings, subjects, questionSubjects, promptSnapshots, llmLinks, aiChatTurns, aiEssayGrades] = await Promise.all([
       this.prisma.deck.findMany({ where }),
       this.prisma.question.findMany({ where }),
       this.prisma.cardState.findMany({ where }),
@@ -52,6 +52,8 @@ export class ExportsService {
       this.prisma.questionSubject.findMany({ where }),
       this.prisma.promptSnapshot.findMany({ where }),
       this.prisma.llmAnswerLink.findMany({ where }),
+      this.prisma.aiChatTurn.findMany({ where }),
+      this.prisma.aiEssayGrade.findMany({ where }),
     ]);
     const strip = (rows: Row[]) => rows.map(({ userId: _u, ...r }) => r);
     return {
@@ -73,6 +75,9 @@ export class ExportsService {
       promptSnapshots: strip(promptSnapshots),
       // Added within v2; older backups simply have no `llmLinks`.
       llmLinks: strip(llmLinks),
+      // Added within v2: the saved AI conversations and essay grading suggestions (never the AI keys).
+      aiChatTurns: strip(aiChatTurns),
+      aiEssayGrades: strip(aiEssayGrades),
     };
   }
 
@@ -189,6 +194,18 @@ export class ExportsService {
       if (!questionId || !str(r.url)) continue;
       llmLinks.push({ ...r, id: randomUUID(), questionId, userId });
     }
+    const aiChatTurns: Row[] = [];
+    for (const r of arr('aiChatTurns').map(fix)) {
+      const questionId = questionIds.get(str(r.questionId) ?? '');
+      if (!questionId || !str(r.text)) continue;
+      aiChatTurns.push({ ...r, id: randomUUID(), questionId, userId });
+    }
+    const aiEssayGrades: Row[] = [];
+    for (const r of arr('aiEssayGrades').map(fix)) {
+      const questionId = questionIds.get(str(r.questionId) ?? '');
+      if (!questionId || r.resultJson == null) continue;
+      aiEssayGrades.push({ ...r, id: randomUUID(), questionId, userId });
+    }
     const practices: Row[] = [];
     for (const r of arr('practices').map(fix)) {
       const questionId = questionIds.get(str(r.questionId) ?? '');
@@ -227,6 +244,8 @@ export class ExportsService {
         await tx.practiceLog.deleteMany({ where: { userId } });
         await tx.questionNote.deleteMany({ where: { userId } });
         await tx.llmAnswerLink.deleteMany({ where: { userId } });
+        await tx.aiChatTurn.deleteMany({ where: { userId } });
+        await tx.aiEssayGrade.deleteMany({ where: { userId } });
         await tx.reviewLog.deleteMany({ where: { userId } });
         await tx.studySession.deleteMany({ where: { userId } });
         await tx.cardState.deleteMany({ where: { userId } });
@@ -254,6 +273,8 @@ export class ExportsService {
         await insert('reviews', tx.reviewLog, reviews);
         await insert('notes', tx.questionNote, notes);
         await insert('llmLinks', tx.llmAnswerLink, llmLinks);
+        await insert('aiChatTurns', tx.aiChatTurn, aiChatTurns);
+        await insert('aiEssayGrades', tx.aiEssayGrade, aiEssayGrades);
         await insert('practices', tx.practiceLog, practices);
         await insert('exams', tx.examAttempt, exams);
         await insert('responses', tx.examResponse, responses);

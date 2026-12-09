@@ -168,6 +168,9 @@ describe('account deletion', () => {
     await as.post('/shares').send({ kind: 'deck', deckId, emails: [name === 'a' ? 'b@test.local' : 'a@test.local'] }).expect(201);
     // Saving a key through the API needs a live provider call, so the (opaque) encrypted row is written directly.
     await ctx.prisma.aiCredential.create({ data: { userId: uid, provider: 'anthropic', ciphertext: 'v1:test', keyHint: '…test', active: true } });
+    // Saved AI results (also written directly: producing them needs a live provider call).
+    await ctx.prisma.aiChatTurn.create({ data: { userId: uid, questionId: qid, reviewRound: 1, text: 'Because.', provider: 'anthropic', model: 'claude-test' } });
+    await ctx.prisma.aiEssayGrade.create({ data: { userId: uid, questionId: qid, reviewRound: 1, answerText: 'x', resultJson: { total: 1 }, provider: 'anthropic', model: 'claude-test' } });
     return uid;
   }
 
@@ -192,6 +195,8 @@ describe('account deletion', () => {
       promptSnapshots: await p.promptSnapshot.count(where),
       shares: await p.share.count(where),
       aiCredentials: await p.aiCredential.count(where),
+      aiChatTurns: await p.aiChatTurn.count(where),
+      aiEssayGrades: await p.aiEssayGrade.count(where),
     };
   }
 

@@ -13,12 +13,27 @@ export interface AiStatus {
   credentials: AiCredentialInfo[];
   active: { provider: AiProvider; label: string; model: string } | null;
 }
+/** An AI essay grading suggestion, saved per question and review round (re-grading a round replaces it). */
 export interface EssayGradeSuggestion {
-  questionId: string; provider: AiProvider; model: string;
+  questionId: string; reviewRound: number; answerText: string; provider: AiProvider; model: string; gradedAt: string;
   criteria: { index: number; criterion: string; maxPoints: number; points: number; comment: string }[];
   total: number; maxScore: number; feedback: string; missing: string[];
 }
-export interface AiExplanation { questionId: string; provider: AiProvider; model: string; text: string }
+/** One saved turn of a question's AI conversation; the thread spans every review round. `followUp` null = "explain this". */
+export interface AiChatTurn { id: string; questionId: string; reviewRound: number; followUp: string | null; text: string; provider: AiProvider; model: string; createdAt: string }
+
+export const aiChatKey = (questionId: string) => ['ai-chat', questionId] as const;
+export const aiEssayGradesKey = (questionId: string) => ['ai-essay-grades', questionId] as const;
+
+/** The question's saved AI conversation, oldest first. */
+export function useAiChat(questionId: string, enabled = true) {
+  return useQuery({ queryKey: aiChatKey(questionId), queryFn: () => api<{ turns: AiChatTurn[] }>(`/ai/questions/${questionId}/chat`), enabled, staleTime: 30_000 });
+}
+
+/** The question's saved AI essay grades, newest round first. */
+export function useAiEssayGrades(questionId: string, enabled = true) {
+  return useQuery({ queryKey: aiEssayGradesKey(questionId), queryFn: () => api<{ grades: EssayGradeSuggestion[] }>(`/ai/questions/${questionId}/essay-grades`), enabled, staleTime: 30_000 });
+}
 
 export const AI_STATUS_KEY = ['ai-status'] as const;
 

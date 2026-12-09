@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsObject, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import type { AnswerPayload } from '@recall/contracts';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/users.service';
@@ -24,15 +24,20 @@ class OpenRouterExchangeDto {
 }
 class EssayGradeDto {
   @IsString() @MaxLength(MAX_ESSAY_CHARS) text!: string;
+  /** The review round the result is saved under; default = the current round. */
+  @IsOptional() @IsInt() @Min(1) reviewRound?: number;
 }
 class ExplainTurnDto {
   @IsOptional() @IsString() @MaxLength(MAX_FOLLOW_UP_CHARS) question?: string | null;
   @IsString() @MaxLength(20_000) answer!: string;
 }
 class ExplainDto {
+  /** Older clients sent the thread themselves; the API now reads the saved one and uses this only when none is saved. */
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_HISTORY_TURNS) @ValidateNested({ each: true }) @Type(() => ExplainTurnDto) history?: ExplainTurnDto[];
   @IsOptional() @IsObject() answerPayload?: AnswerPayload | null;
   @IsOptional() @IsString() @MaxLength(MAX_FOLLOW_UP_CHARS) followUp?: string;
+  /** The review round the turn was asked in (recorded only; the thread spans every round). Default = the current round. */
+  @IsOptional() @IsInt() @Min(1) reviewRound?: number;
 }
 
 function provider(p: string): AiProvider {
@@ -74,10 +79,22 @@ export class AiController {
   }
 
   @Post('questions/:id/essay-grade') gradeEssay(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: EssayGradeDto) {
-    return this.ai.gradeEssay(user.id, id, dto.text);
+    return this.ai.gradeEssay(user.id, id, dto.text, dto.reviewRound);
+  }
+
+  @Get('questions/:id/essay-grades') essayGrades(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.ai.essayGrades(user.id, id);
   }
 
   @Post('questions/:id/explain') explain(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ExplainDto) {
-    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? []);
+    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? [], dto.reviewRound);
+  }
+
+  @Get('questions/:id/chat') chat(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.ai.chat(user.id, id);
+  }
+
+  @Delete('questions/:id/chat') clearChat(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.ai.clearChat(user.id, id);
   }
 }

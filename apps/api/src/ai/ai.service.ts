@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApiError } from '../common/api-error';
 import { CredentialCryptoError, decryptCredential, encryptCredential, keyHint, loadMasterKey } from './credential-crypto';
 import { AI_PROVIDERS, DEFAULT_MODELS, PROVIDER_LABEL, chat, exchangeOpenRouterCode, listModels, verifyKey, type AiProvider } from './ai-providers';
-import { essayGradePrompt, explainPrompt, parseEssayGrade, type ExplainTurn } from './ai-prompts';
+import { MAX_HISTORY_TURNS, essayGradePrompt, explainPrompt, parseEssayGrade, type EssayGradeSuggestion, type ExplainTurn } from './ai-prompts';
 
 type Fetch = typeof fetch;
 
@@ -133,23 +133,81 @@ export class AiService {
     return row.payloadJson as unknown as Question;
   }
 
-  async gradeEssay(userId: string, questionId: string, text: string) {
+  /**
+   * The review round a saved AI result belongs to: the one the client is on (validated to be 1..current, like notes
+   * and LLM links), or the current round (effective reviews + 1) when it does not say.
+   */
+  private async round(userId: string, questionId: string, requested?: number) {
+    const current = (await this.prisma.reviewLog.count({ where: { userId, questionId, undone: false, deletedAt: null } })) + 1;
+    if (requested === undefined) return current;
+    if (!Number.isInteger(requested) || requested < 1 || requested > current) throw ApiError.badRequest(`reviewRound must be between 1 and the current round (${current})`);
+    return requested;
+  }
+
+  /** Grades with the caller's own AI and saves the suggestion for that review round (re-grading replaces it). */
+  async gradeEssay(userId: string, questionId: string, text: string, reviewRound?: number) {
     const q = await this.loadQuestion(userId, questionId);
     if (q.type !== 'essay') throw ApiError.badRequest('AI 채점은 서술형 문항에서만 쓸 수 있습니다.');
     if (!text.trim()) throw ApiError.badRequest('채점할 답안이 비어 있습니다.');
+    const round = await this.round(userId, questionId, reviewRound);
     const prompt = essayGradePrompt(q as EssayQuestion, text);
     const res = await this.run(userId, prompt.system, prompt.user, 4000);
     const suggestion = parseEssayGrade(q as EssayQuestion, res.text);
     if (!suggestion) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI 채점 결과를 해석하지 못했습니다. 다시 시도하세요.');
-    return { questionId, provider: res.provider, model: res.model, ...suggestion };
+    const saved = await this.prisma.aiEssayGrade.upsert({
+      where: { questionId_reviewRound: { questionId, reviewRound: round }, userId },
+      create: { userId, questionId, reviewRound: round, answerText: text, resultJson: suggestion as never, provider: res.provider, model: res.model },
+      update: { answerText: text, resultJson: suggestion as never, provider: res.provider, model: res.model, deletedAt: null },
+    });
+    return essayGradeView(saved);
   }
 
-  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, history: ExplainTurn[] = []) {
+  /** Saved AI grading suggestions for a question, newest round first. */
+  async essayGrades(userId: string, questionId: string) {
+    await this.loadQuestion(userId, questionId);
+    const rows = await this.prisma.aiEssayGrade.findMany({ where: { userId, questionId, deletedAt: null }, orderBy: { reviewRound: 'desc' } });
+    return { questionId, grades: rows.map(essayGradeView) };
+  }
+
+  /**
+   * One turn of the question's AI conversation. The saved thread (any review round) is the context, so round 3 and
+   * round 4 pick up where the last one stopped; the new turn is saved before it is returned. `clientHistory` is only
+   * used by older clients when nothing is saved yet.
+   */
+  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, clientHistory: ExplainTurn[] = [], reviewRound?: number) {
     const q = await this.loadQuestion(userId, questionId);
+    const round = await this.round(userId, questionId, reviewRound);
+    const saved = await this.prisma.aiChatTurn.findMany({ where: { userId, questionId, deletedAt: null }, orderBy: { createdAt: 'desc' }, take: MAX_HISTORY_TURNS });
+    const history: ExplainTurn[] = saved.length ? saved.reverse().map((t) => ({ question: t.followUp, answer: t.text })) : clientHistory;
     const grade = answer ? gradeAnswer(q, answer) : null;
     const prompt = explainPrompt(q, answer, grade, followUp, history);
     const res = await this.run(userId, prompt.system, prompt.user, 4000);
     if (!res.text.trim()) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI가 빈 답을 돌려줬습니다. 다시 시도하세요.');
-    return { questionId, provider: res.provider, model: res.model, text: res.text.trim() };
+    const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: followUp?.trim() || null, text: res.text.trim(), provider: res.provider, model: res.model } });
+    return chatTurnView(turn);
   }
+
+  /** The question's whole saved AI conversation, oldest first. */
+  async chat(userId: string, questionId: string) {
+    await this.loadQuestion(userId, questionId);
+    const rows = await this.prisma.aiChatTurn.findMany({ where: { userId, questionId, deletedAt: null }, orderBy: { createdAt: 'asc' } });
+    return { questionId, turns: rows.map(chatTurnView) };
+  }
+
+  /** Starts the question's conversation over (soft delete). */
+  async clearChat(userId: string, questionId: string) {
+    await this.loadQuestion(userId, questionId);
+    const r = await this.prisma.aiChatTurn.updateMany({ where: { userId, questionId, deletedAt: null }, data: { deletedAt: new Date() } });
+    return { questionId, cleared: r.count };
+  }
+}
+
+interface ChatTurnRow { id: string; questionId: string; reviewRound: number; followUp: string | null; text: string; provider: string; model: string; createdAt: Date }
+function chatTurnView(t: ChatTurnRow) {
+  return { id: t.id, questionId: t.questionId, reviewRound: t.reviewRound, followUp: t.followUp, text: t.text, provider: t.provider as AiProvider, model: t.model, createdAt: t.createdAt };
+}
+
+interface EssayGradeRow { questionId: string; reviewRound: number; answerText: string; resultJson: unknown; provider: string; model: string; createdAt: Date; updatedAt: Date }
+function essayGradeView(g: EssayGradeRow) {
+  return { questionId: g.questionId, reviewRound: g.reviewRound, answerText: g.answerText, provider: g.provider as AiProvider, model: g.model, ...(g.resultJson as EssayGradeSuggestion), gradedAt: g.updatedAt };
 }

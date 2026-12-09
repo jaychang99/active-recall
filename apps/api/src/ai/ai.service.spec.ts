@@ -9,14 +9,27 @@ type Row = Record<string, unknown>;
 
 /** In-memory stand-in for the two models AiService touches. Every call passes through the real tenant guard check. */
 function fakePrisma() {
-  const tables: Record<string, Row[]> = { AiCredential: [], Question: [] };
+  const tables: Record<string, Row[]> = { AiCredential: [], Question: [], AiChatTurn: [], AiEssayGrade: [], ReviewLog: [] };
   const matches = (row: Row, where: Row = {}) =>
     Object.entries(where).every(([k, v]) => {
       if (k.includes('_') && typeof v === 'object' && v) return Object.entries(v as Row).every(([kk, vv]) => row[kk] === vv);
       return v === null ? row[k] == null : row[k] === v;
     });
   const model = (name: string) => ({
-    findMany: async (args: { where?: Row } = {}) => { assertTenantScoped(name, 'findMany', args); return tables[name]!.filter((r) => matches(r, args.where)); },
+    findMany: async (args: { where?: Row; orderBy?: Record<string, 'asc' | 'desc'>; take?: number } = {}) => {
+      assertTenantScoped(name, 'findMany', args);
+      let rows = tables[name]!.filter((r) => matches(r, args.where));
+      const [[field, dir] = []] = Object.entries(args.orderBy ?? {});
+      // Insertion order stands in for createdAt; other fields sort numerically.
+      if (field) rows = field === 'createdAt' ? (dir === 'desc' ? [...rows].reverse() : rows) : [...rows].sort((a, b) => ((a[field] as number) - (b[field] as number)) * (dir === 'desc' ? -1 : 1));
+      return args.take ? rows.slice(0, args.take) : rows;
+    },
+    create: async (args: { data: Row }) => {
+      assertTenantScoped(name, 'create', args);
+      const row = { id: `${name}${tables[name]!.length + 1}`, deletedAt: null, createdAt: new Date(), updatedAt: new Date(), ...args.data };
+      tables[name]!.push(row);
+      return row;
+    },
     findFirst: async (args: { where?: Row; orderBy?: unknown } = {}) => { assertTenantScoped(name, 'findFirst', args); return tables[name]!.find((r) => matches(r, args.where)) ?? null; },
     count: async (args: { where?: Row } = {}) => { assertTenantScoped(name, 'count', args); return tables[name]!.filter((r) => matches(r, args.where)).length; },
     updateMany: async (args: { where?: Row; data: Row }) => {
@@ -34,7 +47,7 @@ function fakePrisma() {
       return row;
     },
   });
-  const client = { aiCredential: model('AiCredential'), question: model('Question') } as Record<string, unknown>;
+  const client = { aiCredential: model('AiCredential'), question: model('Question'), aiChatTurn: model('AiChatTurn'), aiEssayGrade: model('AiEssayGrade'), reviewLog: model('ReviewLog') } as Record<string, unknown>;
   client.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(client);
   return { prisma: client as unknown as PrismaService, tables };
 }
@@ -146,6 +159,43 @@ describe('AiService', () => {
     expect(tables.AiCredential!.find((r) => r.provider === 'anthropic')).toMatchObject({ ciphertext: '', keyHint: '', active: false });
     expect(s.active?.provider).toBe('openai');
     expect(s.credentials.map((c) => c.provider)).toEqual(['openai']);
+  });
+
+  it('saves every AI conversation turn on the question and continues it in a later round', async () => {
+    const { svc, tables, calls } = setup();
+    await svc.connectOpenRouter('alice', 'code123', 'v'.repeat(43));
+    const first = await svc.explain('alice', 'qa', { type: 'essay', text: 'X' }, undefined, [], 1);
+    expect(first).toMatchObject({ reviewRound: 1, followUp: null, text: 'Because Y.', provider: 'openrouter' });
+    // Two reviews later (round 3) the thread is still there and is sent as context.
+    tables.ReviewLog!.push({ userId: 'alice', questionId: 'qa', undone: false, deletedAt: null }, { userId: 'alice', questionId: 'qa', undone: false, deletedAt: null });
+    const later = await svc.explain('alice', 'qa', { type: 'essay', text: 'X again' }, 'and why not Z?', [], 3);
+    expect(later).toMatchObject({ reviewRound: 3, followUp: 'and why not Z?' });
+    const prompt = JSON.stringify(calls.at(-1)!.body);
+    expect(prompt).toContain('Earlier in this conversation');
+    expect(prompt).toContain('Because Y.');
+    const chat = await svc.chat('alice', 'qa');
+    expect(chat.turns.map((t) => [t.reviewRound, t.followUp])).toEqual([[1, null], [3, 'and why not Z?']]);
+    // Rounds beyond the current one are refused; omitting it uses the current round.
+    await expect(svc.explain('alice', 'qa', null, 'x', [], 4)).rejects.toMatchObject({ response: { error: 'BAD_REQUEST' } });
+    expect((await svc.explain('alice', 'qa', null, 'once more')).reviewRound).toBe(3);
+    // Bob cannot read or clear Alice's thread.
+    await expect(svc.chat('bob', 'qa')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
+    expect(await svc.clearChat('alice', 'qa')).toMatchObject({ cleared: 3 });
+    expect((await svc.chat('alice', 'qa')).turns).toEqual([]);
+  });
+
+  it('saves the AI essay grade per review round, re-grading a round replaces it', async () => {
+    const { svc, tables } = setup();
+    await svc.saveKey('alice', 'anthropic', 'sk-ant-alice-key-1111');
+    const g1 = await svc.gradeEssay('alice', 'qa', 'X is Y', 1);
+    expect(g1).toMatchObject({ reviewRound: 1, total: 2, maxScore: 2, answerText: 'X is Y', model: 'claude-test' });
+    await svc.gradeEssay('alice', 'qa', 'X is Y!', 1);
+    tables.ReviewLog!.push({ userId: 'alice', questionId: 'qa', undone: false, deletedAt: null });
+    await svc.gradeEssay('alice', 'qa', 'X is Y, round two');
+    const list = await svc.essayGrades('alice', 'qa');
+    expect(list.grades.map((g) => [g.reviewRound, g.answerText])).toEqual([[2, 'X is Y, round two'], [1, 'X is Y!']]);
+    expect(tables.AiEssayGrade).toHaveLength(2);
+    await expect(svc.essayGrades('bob', 'qa')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
   });
 
   it('reports itself unavailable without a master key', async () => {
