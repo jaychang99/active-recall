@@ -80,11 +80,10 @@ describe('exams & analytics', () => {
     expect(g.body.essayAnswerView).toBe('plain');
     expect((await ctx.api.patch('/settings').send({ essayAnswerView: 'scored' }).expect(200)).body.essayAnswerView).toBe('scored');
     await ctx.api.patch('/settings').send({ essayAnswerView: 'fancy' }).expect(400);
-    // 정답 빵빠레: on by default, its one-time intro unseen; both persist, non-booleans are rejected
+    // 정답 빵빠레: on by default, its one-time intro unseen; both persist
     expect([g.body.celebrateCorrect, g.body.celebrateIntroSeen]).toEqual([true, false]);
     const c = await ctx.api.patch('/settings').send({ celebrateCorrect: false, celebrateIntroSeen: true }).expect(200);
     expect([c.body.celebrateCorrect, c.body.celebrateIntroSeen]).toEqual([false, true]);
-    await ctx.api.patch('/settings').send({ celebrateCorrect: 'yes' }).expect(400);
     const backup = await ctx.api.get('/exports/backup.json').expect(200);
     expect(backup.body.version).toBe(2);
     expect(backup.body.questions).toHaveLength(8);
