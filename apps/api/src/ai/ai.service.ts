@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApiError } from '../common/api-error';
 import { CredentialCryptoError, decryptCredential, encryptCredential, keyHint, loadMasterKey } from './credential-crypto';
 import { AI_PROVIDERS, DEFAULT_MODELS, PROVIDER_LABEL, chat, exchangeOpenRouterCode, listModels, verifyKey, type AiProvider } from './ai-providers';
-import { MAX_HISTORY_TURNS, essayGradePrompt, explainPrompt, parseEssayGrade, type EssayGradeSuggestion, type ExplainTurn } from './ai-prompts';
+import { MAX_HISTORY_TURNS, essayGradePrompt, explainPrompt, explainRequestLabel, parseEssayGrade, type EssayGradeSuggestion, type ExplainPreset, type ExplainTurn } from './ai-prompts';
 
 type Fetch = typeof fetch;
 
@@ -176,16 +176,16 @@ export class AiService {
    * its seed so a later round's prompt can show the numbering it used. `clientHistory` is only used by older clients
    * when nothing is saved yet.
    */
-  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, clientHistory: ExplainTurn[] = [], reviewRound?: number, viewSeed: string | null = null) {
+  async explain(userId: string, questionId: string, answer: AnswerPayload | null, followUp?: string, clientHistory: ExplainTurn[] = [], reviewRound?: number, viewSeed: string | null = null, preset: ExplainPreset | null = null) {
     const q = await this.loadQuestion(userId, questionId);
     const round = await this.round(userId, questionId, reviewRound);
     const saved = await this.prisma.aiChatTurn.findMany({ where: { userId, questionId, deletedAt: null }, orderBy: { createdAt: 'desc' }, take: MAX_HISTORY_TURNS });
     const history: ExplainTurn[] = saved.length ? saved.reverse().map((t) => ({ question: t.followUp, answer: t.text, reviewRound: t.reviewRound, viewSeed: t.viewSeed })) : clientHistory;
     const grade = answer ? gradeAnswer(q, answer) : null;
-    const prompt = explainPrompt(q, answer, grade, followUp, history, viewSeed);
+    const prompt = explainPrompt(q, answer, grade, followUp, history, viewSeed, preset);
     const res = await this.run(userId, prompt.system, prompt.user, 4000);
     if (!res.text.trim()) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI가 빈 답을 돌려줬습니다. 다시 시도하세요.');
-    const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: followUp?.trim() || null, text: res.text.trim(), provider: res.provider, model: res.model, viewSeed } });
+    const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: explainRequestLabel(followUp, preset), text: res.text.trim(), provider: res.provider, model: res.model, viewSeed } });
     return chatTurnView(turn);
   }
 

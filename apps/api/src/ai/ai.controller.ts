@@ -1,14 +1,14 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import type { AnswerPayload } from '@recall/contracts';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/users.service';
 import { ApiError } from '../common/api-error';
 import { AiService } from './ai.service';
 import { isAiProvider, type AiProvider } from './ai-providers';
-import { MAX_ESSAY_CHARS, MAX_FOLLOW_UP_CHARS, MAX_HISTORY_TURNS } from './ai-prompts';
+import { EXPLAIN_PRESET_KEYS, MAX_ESSAY_CHARS, MAX_FOLLOW_UP_CHARS, MAX_HISTORY_TURNS, type ExplainPreset } from './ai-prompts';
 
 class SaveKeyDto {
   @IsString() @MinLength(8) @MaxLength(512) apiKey!: string;
@@ -36,6 +36,8 @@ class ExplainDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_HISTORY_TURNS) @ValidateNested({ each: true }) @Type(() => ExplainTurnDto) history?: ExplainTurnDto[];
   @IsOptional() @IsObject() answerPayload?: AnswerPayload | null;
   @IsOptional() @IsString() @MaxLength(MAX_FOLLOW_UP_CHARS) followUp?: string;
+  /** One of the panel's explanation styles (see EXPLAIN_PRESETS); `followUp` may add the learner's own words. */
+  @IsOptional() @IsIn(EXPLAIN_PRESET_KEYS) preset?: ExplainPreset;
   /** The review round the turn was asked in (recorded only; the thread spans every round). Default = the current round. */
   @IsOptional() @IsInt() @Min(1) reviewRound?: number;
   /** The card's on-screen shuffle seed (null = unshuffled): the prompt shows the question in that order with its labels. */
@@ -89,7 +91,7 @@ export class AiController {
   }
 
   @Post('questions/:id/explain') explain(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ExplainDto) {
-    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? [], dto.reviewRound, dto.viewSeed ?? null);
+    return this.ai.explain(user.id, id, dto.answerPayload ?? null, dto.followUp, dto.history ?? [], dto.reviewRound, dto.viewSeed ?? null, dto.preset ?? null);
   }
 
   @Get('questions/:id/chat') chat(@CurrentUser() user: AuthUser, @Param('id') id: string) {

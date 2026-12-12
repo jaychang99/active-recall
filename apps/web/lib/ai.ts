@@ -20,6 +20,24 @@ export interface EssayGradeSuggestion {
   total: number; maxScore: number; feedback: string; missing: string[];
 }
 /** One saved turn of a question's AI conversation; the thread spans every review round. `followUp` null = "explain this". */
+/**
+ * The study panel's one-click explanation styles. The API holds the prompts (apps/api/src/ai/ai-prompts.ts
+ * EXPLAIN_PRESETS) and saves a preset turn as "[label] the learner's own words"; the labels here must match it.
+ */
+export type AiExplainPreset = 'beginner' | 'visual' | 'traps';
+export const AI_EXPLAIN_PRESETS: { key: AiExplainPreset; label: string; hint: string }[] = [
+  { key: 'beginner', label: '전혀 모르는 노베 수준 설명', hint: '배경지식 없이 용어 풀이와 비유로 처음부터' },
+  { key: 'visual', label: '그래픽·표·차트로 부가 설명', hint: '도식·표·차트로 한눈에' },
+  { key: 'traps', label: '헷갈리는 포인트·암기법', hint: '함정과 오개념, 외우는 요령, 확인 문제' },
+];
+
+/** A saved turn's request split back into its preset (by label) and the learner's own words. */
+export function splitAiRequest(followUp: string | null): { preset: (typeof AI_EXPLAIN_PRESETS)[number] | null; text: string } {
+  const m = followUp?.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
+  const preset = m ? AI_EXPLAIN_PRESETS.find((p) => p.label === m[1]) ?? null : null;
+  return preset ? { preset, text: m![2]!.trim() } : { preset: null, text: followUp?.trim() ?? '' };
+}
+
 export interface AiChatTurn { id: string; questionId: string; reviewRound: number; followUp: string | null; text: string; provider: AiProvider; model: string; createdAt: string }
 
 export const aiChatKey = (questionId: string) => ['ai-chat', questionId] as const;

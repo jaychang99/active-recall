@@ -132,18 +132,62 @@ The learner just answered a question and wants a deeper explanation than the one
 Explain why the correct answer is correct, and if the learner's answer is wrong or partial, pinpoint the misunderstanding.
 Add one memorable way to remember it (a contrast, mnemonic or example) when it helps.
 Stay grounded in the question, its answer key and explanation; say so when something is uncertain instead of guessing.
-Answer in the same language as the question, in Markdown (GFM; LaTeX math with $...$ is supported). Keep it under about 300 words unless the learner asks for more.
+Answer in the same language as the question, in Markdown (GFM; LaTeX math with $...$ is supported). Keep it under about 300 words unless the request below sets another length or the learner asks for more.
 The learner sees the question exactly as given under "Question as shown on screen": its lists are in on-screen order and each entry's "label" is the number or letter printed next to it. Ids and the original order are internal; never mention them.
 The order of options changes every review round, so a number alone is ambiguous later. Whenever you refer to an option, statement, item, row or category, write its on-screen label in parentheses followed by a short paraphrase of its content, e.g. "(2) 서버가 SYN+ACK를 보낸다". Never refer to one by its number or letter alone.
 The bundled explanation may number options in their original order; do not copy its numbering, use the on-screen labels.
 Earlier turns may come from another review round with a different numbering; their numbering is listed with them. Follow the content, not the number, and answer with the current on-screen labels.`;
 
 /**
+ * The explanation styles the study panel offers as one-click buttons. `label` is what the learner sees and what the
+ * saved turn records (as "[label] their own words"); `instruction` replaces the generic "explain more deeply" request.
+ */
+export const EXPLAIN_PRESETS = {
+  beginner: {
+    label: '전혀 모르는 노베 수준 설명',
+    instruction: `Explain this to someone who has never studied the subject.
+- Assume no background. Define every technical term in plain everyday words the first time it appears, and build up from the most basic idea, step by step, before reaching the answer.
+- Use one everyday analogy that maps onto the core idea, and say in one line where the analogy stops working.
+- Then walk through the question itself: what it is really asking, why the correct answer is correct, and, if the learner answered, why their answer is or is not right.
+- Short paragraphs and numbered steps, no jargon left unexplained. Finish with a 2-3 line plain-language recap headed "한 줄 요약" (or its equivalent in the question's language).
+- Up to about 600 words.`,
+  },
+  visual: {
+    label: '그래픽·표·차트로 부가 설명',
+    instruction: `Explain this mainly through visuals; the app renders the following inside your Markdown:
+- a \`\`\`mermaid block (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, mindmap, timeline, pie, quadrantChart) for processes, message exchanges, state changes, structures and hierarchies. Wrap any label with spaces or punctuation in double quotes (A["x (y)"]), keep each diagram under about 15 nodes, and make sure the syntax is valid;
+- a GFM table to compare options, cases or properties side by side; when the learner's answer differs from the correct one, include a row or column that contrasts the two;
+- an \`\`\`svg block (one self-contained <svg viewBox="..." xmlns="http://www.w3.org/2000/svg">, under 4 KB, no scripts, links or external references, text as <text>, 2-3 colours that read on light and dark backgrounds) for geometry, number lines, graphs of functions and quantitative charts such as bar or line charts;
+- LaTeX ($...$, $$...$$) for formulas.
+Use 1-3 visuals, each showing something prose alone would not. Put one short sentence before each saying what to look at, and keep the prose around them brief (under about 250 words of text). No ASCII art.`,
+  },
+  traps: {
+    label: '헷갈리는 포인트·암기법',
+    instruction: `Focus on what makes this question easy to get wrong.
+- Name the trap: the tempting wrong option(s) or the common misconception, and exactly why each one fails. If the learner answered wrong, start from their answer.
+- When two or more concepts are easily confused, contrast them in a compact GFM table (what each is, the tell-tale difference).
+- Give one or two memory aids: a mnemonic, a contrast pair or a vivid example.
+- End with one quick self-check question for next time, its answer hidden as <details><summary>정답</summary>...</details>.
+- Under about 350 words.`,
+  },
+} as const;
+export type ExplainPreset = keyof typeof EXPLAIN_PRESETS;
+export const EXPLAIN_PRESET_KEYS = Object.keys(EXPLAIN_PRESETS) as ExplainPreset[];
+
+/** What a saved turn records as the learner's request: "[preset label] their own words", or just their words. */
+export function explainRequestLabel(followUp: string | undefined, preset: ExplainPreset | null): string | null {
+  const text = followUp?.trim() ?? '';
+  if (!preset) return text || null;
+  return `[${EXPLAIN_PRESETS[preset].label}]${text ? ` ${text}` : ''}`;
+}
+
+/**
  * `question` is the full stored question (the learner already saw its answer key after submitting or revealing).
  * `viewSeed` is the on-screen shuffle seed of the current card (null = not shuffled): the prompt shows the question
- * in that order with the screen's labels, so "2번" means what the learner sees.
+ * in that order with the screen's labels, so "2번" means what the learner sees. `preset` asks for one of the
+ * EXPLAIN_PRESETS styles (the learner's own words, if any, are answered within it).
  */
-export function explainPrompt(question: Question, answer: AnswerPayload | null, grade: GradeResult | null, followUp?: string, history: ExplainTurn[] = [], viewSeed: string | null = null) {
+export function explainPrompt(question: Question, answer: AnswerPayload | null, grade: GradeResult | null, followUp?: string, history: ExplainTurn[] = [], viewSeed: string | null = null, preset: ExplainPreset | null = null) {
   const verdict = !answer ? 'The learner revealed the answer without answering.' : grade?.isCorrect === true ? 'Graded correct.' : grade?.isCorrect === false ? 'Graded incorrect.' : 'Self-graded (no automatic verdict).';
   const shown = onScreenQuestion(question, viewSeed, answer);
   const inLabels = answerInLabels(shown, answer);
@@ -159,7 +203,9 @@ export function explainPrompt(question: Question, answer: AnswerPayload | null, 
     inLabels ? `# In on-screen labels\nLearner: ${inLabels.mine ?? '(none)'}\nCorrect: ${inLabels.correct ?? '-'}` : null,
     `# Result\n${verdict}`,
     earlier.length ? `# Earlier in this conversation\n${earlier.join('\n\n')}` : null,
-    followUp?.trim() ? `# The learner asks\n${followUp.trim().slice(0, MAX_FOLLOW_UP_CHARS)}` : '# The learner asks\nExplain this question more deeply.',
+    preset
+      ? `# The learner asks for this kind of explanation\n${EXPLAIN_PRESETS[preset].instruction}${followUp?.trim() ? `\n\nTheir own words (answer these within that style):\n${followUp.trim().slice(0, MAX_FOLLOW_UP_CHARS)}` : ''}`
+      : followUp?.trim() ? `# The learner asks\n${followUp.trim().slice(0, MAX_FOLLOW_UP_CHARS)}` : '# The learner asks\nExplain this question more deeply.',
   ]
     .filter(Boolean)
     .join('\n\n');

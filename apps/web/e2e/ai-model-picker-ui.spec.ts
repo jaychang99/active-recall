@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gradeAnswer, toPublicQuestion, type AnswerPayload, type Question } from '@recall/contracts';
-import type { AiChatTurn, AiModelList, AiStatus } from '../lib/ai';
+import { AI_EXPLAIN_PRESETS, type AiChatTurn, type AiModelList, type AiStatus } from '../lib/ai';
 
 const batch = JSON.parse(readFileSync(join(__dirname, '../../../examples/example-question-batch.json'), 'utf8'));
 const question = (batch.questions as Question[]).find((q) => q.type === 'short_answer')!;
@@ -50,7 +50,7 @@ function sessionResponse(resumed: boolean) {
 async function mockApp(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const ai = { errors, model: 'deepseek/deepseek-v4.1-flash' as string | null, patches: [] as unknown[], asks: [] as { followUp?: string }[] };
+  const ai = { errors, model: 'deepseek/deepseek-v4.1-flash' as string | null, patches: [] as unknown[], asks: [] as { followUp?: string; preset?: string }[] };
   await page.context().addCookies([{ name: 'authjs.session-token', value: 'ui-test-session', url: process.env.E2E_BASE_URL ?? 'http://localhost:3000' }]);
   await page.route('**/*', async (route) => {
     const r = route.request();
@@ -72,9 +72,12 @@ async function mockApp(page: Page) {
     }
     if (path.endsWith('/chat')) return json({ turns: [] });
     if (path.endsWith('/explain')) {
-      const body = r.postDataJSON() as { followUp?: string };
+      const body = r.postDataJSON() as { followUp?: string; preset?: string };
       ai.asks.push(body);
-      const turn: AiChatTurn = { id: `t${ai.asks.length}`, questionId: question.id, reviewRound: 1, followUp: body.followUp ?? null, text: '설명입니다.', provider: 'openrouter', model: ai.model ?? 'anthropic/claude-sonnet-5.5', createdAt: at };
+      // Recorded like the API does: "[preset label] own words".
+      const label = AI_EXPLAIN_PRESETS.find((p) => p.key === body.preset)?.label;
+      const followUp = label ? `[${label}]${body.followUp ? ` ${body.followUp}` : ''}` : body.followUp ?? null;
+      const turn: AiChatTurn = { id: `t${ai.asks.length}`, questionId: question.id, reviewRound: 1, followUp, text: '설명입니다.', provider: 'openrouter', model: ai.model ?? 'anthropic/claude-sonnet-5.5', createdAt: at };
       return json(turn);
     }
     if (path === '/study/sessions/open') return json(sessionResponse(false));
@@ -176,13 +179,42 @@ test('the study AI panel asks in a multi-line box and switches the model in plac
   await expect.poll(() => ai.patches).toEqual([{ model: 'google/gemini-3-flash' }]);
   await expect(page.getByTestId('ai-model-picker-openrouter')).toContainText('google/gemini-3-flash');
 
-  // Enter is a new line; ⌘/Ctrl+Enter sends the whole multi-line question.
+  // Shift+Enter is a new line; Enter sends the whole multi-line question, which shows as the learner's bubble.
   await ask.fill('첫 줄');
-  await ask.press('Enter');
+  await ask.press('Shift+Enter');
   await ask.pressSequentially('둘째 줄');
-  await ask.press('ControlOrMeta+Enter');
-  await expect.poll(() => ai.asks.map((a) => a.followUp)).toEqual(['첫 줄\n둘째 줄']);
-  await expect(page.getByTestId('ai-explain-turn')).toContainText('설명입니다.');
-  await expect(page.getByTestId('ai-follow-up')).toBeVisible();
+  await ask.press('Enter');
+  await expect.poll(() => ai.asks.length).toBe(1);
+  expect(ai.asks[0]).toMatchObject({ followUp: '첫 줄\n둘째 줄' });
+  expect(ai.asks[0]!.preset).toBeUndefined();
+  const turns = page.getByTestId('ai-explain-turn');
+  await expect(turns.first()).toContainText('설명입니다.');
+  await expect(page.getByTestId('ai-request').first()).toContainText('내 질문');
+  await expect(page.getByTestId('ai-request').first()).toContainText('둘째 줄');
+  const followUp = page.getByTestId('ai-follow-up');
+  await expect(followUp).toBeVisible();
+  await expect(followUp).toHaveValue('');
+
+  // A preset button sends that style, with whatever is typed going along; the bubble shows the preset as a chip.
+  await expect(page.getByTestId('ai-presets').getByRole('button')).toHaveText([/전혀 모르는 노베 수준 설명/, /그래픽·표·차트로 부가 설명/, /헷갈리는 포인트·암기법/]);
+  await followUp.fill('핸드셰이크');
+  await expect(page.getByTestId('ai-presets')).toContainText('적은 질문도 함께 보냅니다');
+  await page.getByTestId('ai-preset-visual').click();
+  await expect.poll(() => ai.asks.at(-1)).toMatchObject({ preset: 'visual', followUp: '핸드셰이크' });
+  await expect(turns).toHaveCount(2);
+  const bubble = page.getByTestId('ai-request').nth(1);
+  await expect(bubble.getByTestId('ai-request-preset')).toHaveText(/그래픽·표·차트로 부가 설명/);
+  await expect(bubble).toContainText('핸드셰이크');
+  await page.getByTestId('ai-preset-beginner').click();
+  await expect.poll(() => ai.asks.at(-1)).toMatchObject({ preset: 'beginner' });
+  expect(ai.asks.at(-1)!.followUp).toBeUndefined();
+  await expect(turns).toHaveCount(3);
+  // The learner's bubble is right-aligned and coloured, unlike the full-width answer.
+  const box = (await bubble.locator('> div').boundingBox())!;
+  const answer = (await turns.nth(1).locator('.prose-q').boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(answer.x + answer.width - 2);
+  expect(box.x).toBeGreaterThan(answer.x + 8);
+  await turns.nth(1).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `/tmp/recall-ai-thread-${page.viewportSize()!.width}.png` });
   expect(ai.errors).toEqual([]);
 });

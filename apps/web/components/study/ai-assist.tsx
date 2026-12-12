@@ -1,11 +1,11 @@
 'use client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { NotebookPen, RotateCcw, Send, Sparkles, Trash2 } from 'lucide-react';
+import { ChartColumn, Lightbulb, NotebookPen, Send, Sparkles, Sprout, Trash2, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { AnswerPayload } from '@recall/contracts';
 import { api, type NotesResponse } from '@/lib/api';
-import { aiChatKey, aiEssayGradesKey, useAiChat, useAiEssayGrades, useAiStatus, useUpdateAiCredential, type AiChatTurn, type AiProvider, type EssayGradeSuggestion } from '@/lib/ai';
+import { AI_EXPLAIN_PRESETS, aiChatKey, aiEssayGradesKey, splitAiRequest, useAiChat, useAiEssayGrades, useAiStatus, useUpdateAiCredential, type AiChatTurn, type AiExplainPreset, type AiProvider, type EssayGradeSuggestion } from '@/lib/ai';
 import { Markdown } from '@/components/questions/markdown';
 import { Button } from '@/components/ui/button';
 import { Select, Textarea } from '@/components/ui/input';
@@ -45,12 +45,56 @@ function AiSource({ usedModel, className }: { usedModel?: string; className?: st
   );
 }
 
-/** ⌘/Ctrl+Enter sends (plain Enter is a new line); IME composition is never cut off. */
-function submitOnModEnter(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-    e.preventDefault();
-    e.currentTarget.form?.requestSubmit();
-  }
+/**
+ * Enter sends, Shift+Enter is a new line (⌘/Ctrl+Enter also sends). An Enter that confirms an IME composition (한글 조합)
+ * never sends: `isComposing`, or keyCode 229 where Safari reports the composition end that way.
+ */
+function submitOnEnter(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+  if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.currentTarget.form?.requestSubmit();
+}
+
+const PRESET_ICON: Record<AiExplainPreset, typeof Sprout> = { beginner: Sprout, visual: ChartColumn, traps: Lightbulb };
+
+/** The one-click explanation styles; whatever is typed in the box goes along and is answered in that style. */
+function AiPresetButtons({ onPick, disabled, withText }: { onPick: (preset: AiExplainPreset) => void; disabled: boolean; withText: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="ai-presets">
+      {AI_EXPLAIN_PRESETS.map((p) => {
+        const Icon = PRESET_ICON[p.key];
+        return (
+          <Button key={p.key} size="sm" variant="secondary" type="button" disabled={disabled} onClick={() => onPick(p.key)} title={p.hint} data-testid={`ai-preset-${p.key}`}>
+            <Icon className="h-3.5 w-3.5 text-accent" /> {p.label}
+          </Button>
+        );
+      })}
+      {withText ? <span className="text-[11px] text-ink-3">적은 질문도 함께 보냅니다</span> : null}
+    </div>
+  );
+}
+
+/** How the API will record a request (see splitAiRequest), to show it while the answer is on its way. */
+function pendingRequest(v: { text?: string; preset?: AiExplainPreset } | undefined): string | null {
+  const label = AI_EXPLAIN_PRESETS.find((p) => p.key === v?.preset)?.label;
+  return label ? `[${label}]${v?.text ? ` ${v.text}` : ''}` : v?.text || null;
+}
+
+/** The learner's side of a turn: a right-aligned bubble, set apart from the AI's full-width answer. */
+function AiRequestBubble({ followUp }: { followUp: string | null }) {
+  const { preset, text } = splitAiRequest(followUp);
+  const Icon = preset ? PRESET_ICON[preset.key] : null;
+  return (
+    <div className="flex justify-end" data-testid="ai-request">
+      <div className="max-w-[min(85%,36rem)] rounded-2xl rounded-br-md border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-accent-soft-ink shadow-sm">
+        <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold opacity-80"><UserRound className="h-3 w-3" /> 내 질문</div>
+        {preset && Icon ? (
+          <span className={cn('inline-flex items-center gap-1 rounded-full bg-elevated/70 px-2 py-0.5 text-[12px] font-medium', text && 'mb-1.5')} data-testid="ai-request-preset"><Icon className="h-3 w-3" /> {preset.label}</span>
+        ) : null}
+        {text ? <p className="whitespace-pre-wrap break-words text-[15px] font-medium leading-relaxed">{text}</p> : !preset ? <p className="text-[15px] font-medium">이 문제를 더 자세히 해설해 줘</p> : null}
+      </div>
+    </div>
+  );
 }
 
 /** Appends text to the current round's note (creating it), without touching what is already written. */
@@ -171,9 +215,11 @@ export function AiExplainPanel({ questionId, round, viewSeed, answer, allowNotes
   const [followUp, setFollowUp] = useState('');
   const appendNote = useAppendToNote(questionId, round);
   const ask = useMutation({
-    mutationFn: (q: string | null) => api<AiChatTurn>(`/ai/questions/${questionId}/explain`, { method: 'POST', json: { answerPayload: answer, followUp: q ?? undefined, reviewRound: round, viewSeed } }),
-    onSuccess: (turn) => { qc.setQueryData<{ turns: AiChatTurn[] }>(aiChatKey(questionId), (d) => ({ turns: [...(d?.turns ?? []), turn] })); setFollowUp(''); },
-    onError: (e: Error) => toast.error('AI 해설 실패', { description: e.message }),
+    mutationFn: ({ text, preset }: { text?: string; preset?: AiExplainPreset }) => api<AiChatTurn>(`/ai/questions/${questionId}/explain`, { method: 'POST', json: { answerPayload: answer, followUp: text || undefined, preset, reviewRound: round, viewSeed } }),
+    // The question moves into the thread as a bubble at once; it comes back to the box if the request fails.
+    onMutate: () => setFollowUp(''),
+    onSuccess: (turn) => { qc.setQueryData<{ turns: AiChatTurn[] }>(aiChatKey(questionId), (d) => ({ turns: [...(d?.turns ?? []), turn] })); },
+    onError: (e: Error, vars) => { setFollowUp((cur) => cur || vars.text || ''); toast.error('AI 해설 실패', { description: e.message }); },
   });
   const clear = useMutation({
     mutationFn: () => api(`/ai/questions/${questionId}/chat`, { method: 'DELETE' }),
@@ -188,17 +234,32 @@ export function AiExplainPanel({ questionId, round, viewSeed, answer, allowNotes
       <Sparkles className="mr-1 inline h-3 w-3" />AI 추가 해설·서술형 채점을 쓰려면 <Link href="/settings#ai" className="underline underline-offset-2 hover:text-ink">설정에서 내 AI 계정을 연결</Link>하세요.
     </p>
   );
+  const typed = followUp.trim();
+  const askForm = (
+    <form className="flex items-end gap-1.5" onSubmit={(e) => { e.preventDefault(); if (typed) ask.mutate({ text: typed }); }}>
+      <Textarea
+        className="min-h-[5.5rem] min-w-0 flex-1 resize-y text-[13px]"
+        rows={3}
+        value={followUp}
+        onChange={(e) => setFollowUp(e.target.value)}
+        onKeyDown={submitOnEnter}
+        placeholder={turns.length ? '더 물어보기 (예: 다른 예시로 설명해 줘)\nEnter 보내기 · Shift+Enter 줄바꿈' : 'AI에게 궁금한 점을 물어보기\nEnter 보내기 · Shift+Enter 줄바꿈'}
+        maxLength={2000}
+        disabled={ask.isPending}
+        aria-label={turns.length ? 'AI에게 더 물어보기' : 'AI에게 질문'}
+        data-testid={turns.length ? 'ai-follow-up' : 'ai-ask'}
+      />
+      <Button size="sm" type="submit" loading={ask.isPending} disabled={!typed} aria-label="질문 보내기"><Send className="h-3.5 w-3.5" /> 묻기</Button>
+    </form>
+  );
+  const presets = <AiPresetButtons onPick={(preset) => ask.mutate({ text: typed || undefined, preset })} disabled={ask.isPending} withText={!!typed} />;
   if (turns.length === 0 && !ask.isPending) {
     if (!active) return connectHint;
     return (
       <div className="space-y-2" data-testid="ai-explain">
-        <div className="flex flex-wrap items-start gap-2">
-          <Button size="sm" onClick={() => ask.mutate(null)} data-testid="ai-explain-btn"><Sparkles className="h-4 w-4 text-accent" /> AI 추가 해설</Button>
-          <form className="flex min-w-0 flex-1 basis-80 items-end gap-1.5" onSubmit={(e) => { e.preventDefault(); if (followUp.trim()) ask.mutate(followUp.trim()); }}>
-            <Textarea className="min-h-[5.5rem] flex-1 resize-y text-[13px]" rows={3} value={followUp} onChange={(e) => setFollowUp(e.target.value)} onKeyDown={submitOnModEnter} placeholder={'또는 궁금한 점을 바로 물어보기\n(⌘/Ctrl+Enter로 보내기)'} maxLength={2000} aria-label="AI에게 질문" data-testid="ai-ask" />
-            <Button size="sm" type="submit" disabled={!followUp.trim()} aria-label="질문 보내기"><Send className="h-3.5 w-3.5" /> 묻기</Button>
-          </form>
-        </div>
+        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Sparkles className="h-3.5 w-3.5 text-accent" /> AI 추가 해설</h3>
+        {askForm}
+        {presets}
         <AiSource />
       </div>
     );
@@ -215,24 +276,25 @@ export function AiExplainPanel({ questionId, round, viewSeed, answer, allowNotes
         {turns.map((t, i) => (
           <div key={t.id} className="space-y-1.5" data-testid="ai-explain-turn">
             {!hideRound && (i === 0 || turns[i - 1]!.reviewRound !== t.reviewRound) ? <div className="text-[11px] font-semibold text-ink-3 tabular" data-testid="ai-chat-round">{t.reviewRound}회차{t.reviewRound === round ? ' (이번)' : ''}</div> : null}
-            {t.followUp ? <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[13px] text-ink-2">Q. {t.followUp}</p> : null}
+            <AiRequestBubble followUp={t.followUp} />
+            <div className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-ink-3"><Sparkles className="h-3 w-3 text-accent" /> AI 답변</div>
             <Markdown className="text-[15px]">{t.text}</Markdown>
             {allowNotes ? (
               <Button size="sm" variant="ghost" loading={appendNote.isPending && appendNote.variables?.includes(t.text)} onClick={() => appendNote.mutate(`**AI 해설${t.followUp ? ` — ${t.followUp}` : ''}**\n\n${t.text}`)}><NotebookPen className="h-3.5 w-3.5" /> 메모에 추가</Button>
             ) : null}
           </div>
         ))}
-        {ask.isPending ? <p className="text-[13px] text-ink-3" role="status">AI가 해설을 쓰는 중…</p> : null}
+        {ask.isPending ? (
+          <div className="space-y-1.5">
+            <AiRequestBubble followUp={pendingRequest(ask.variables)} />
+            <p className="text-[13px] text-ink-3" role="status">AI가 해설을 쓰는 중…</p>
+          </div>
+        ) : null}
       </div>
       {active ? (
         <div className="mt-3 space-y-2">
-          <form className="flex flex-wrap items-end gap-1.5" onSubmit={(e) => { e.preventDefault(); if (followUp.trim()) ask.mutate(followUp.trim()); }}>
-            <Textarea className="min-h-[5.5rem] min-w-0 flex-1 basis-80 resize-y text-[13px]" rows={3} value={followUp} onChange={(e) => setFollowUp(e.target.value)} onKeyDown={submitOnModEnter} placeholder={'더 물어보기 (예: 다른 예시로 설명해 줘)\n(⌘/Ctrl+Enter로 보내기)'} maxLength={2000} disabled={ask.isPending} aria-label="AI에게 더 물어보기" data-testid="ai-follow-up" />
-            <div className="flex gap-1.5">
-              <Button size="sm" type="submit" loading={ask.isPending} disabled={!followUp.trim()}><Send className="h-3.5 w-3.5" /> 묻기</Button>
-              {fromEarlier && !turns.some((t) => t.reviewRound === round && !t.followUp) ? <Button size="sm" variant="ghost" type="button" disabled={ask.isPending} onClick={() => ask.mutate(null)} data-testid="ai-explain-again"><RotateCcw className="h-3.5 w-3.5" /> 이번 답안으로 해설</Button> : null}
-            </div>
-          </form>
+          {askForm}
+          {presets}
           <AiSource usedModel={turns.at(-1)?.model} />
         </div>
       ) : <div className="mt-3">{connectHint}</div>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gradeAnswer, viewChoices, type CategorizeQuestion, type EssayQuestion, type SingleChoiceQuestion } from '@recall/contracts';
-import { essayGradePrompt, explainPrompt, extractJsonObject, numberingLegend, parseEssayGrade } from './ai-prompts';
+import { EXPLAIN_PRESETS, essayGradePrompt, explainPrompt, explainRequestLabel, extractJsonObject, numberingLegend, parseEssayGrade } from './ai-prompts';
 
 const essay: EssayQuestion = {
   id: 'e1', type: 'essay', prompt: '광합성의 명반응과 암반응을 비교하시오.', difficulty: 3, tags: [],
@@ -66,6 +66,23 @@ describe('explainPrompt', () => {
     expect(p.user).toContain('왜 스트로마인가요?');
     expect(p.user).toContain('revealed the answer');
     expect(p.user).not.toContain('Earlier in this conversation');
+  });
+
+  it('asks for a preset style instead of the generic request, answering the learner\'s own words within it', () => {
+    const visual = explainPrompt(essay, null, null, undefined, [], null, 'visual');
+    expect(visual.user).toContain(EXPLAIN_PRESETS.visual.instruction);
+    expect(visual.user).toContain('```mermaid');
+    expect(visual.user).not.toContain('Explain this question more deeply.');
+    expect(visual.user).not.toContain('Their own words');
+    const beginner = explainPrompt(essay, null, null, '스트로마가 뭐예요?', [], null, 'beginner');
+    expect(beginner.user).toContain(EXPLAIN_PRESETS.beginner.instruction);
+    expect(beginner.user).toMatch(/Their own words[^\n]*\n스트로마가 뭐예요\?/);
+    expect(explainPrompt(essay, null, null).user).toContain('Explain this question more deeply.');
+    // The saved turn records the preset by its label, with the learner's words after it.
+    expect(explainRequestLabel('스트로마가 뭐예요?', 'beginner')).toBe('[전혀 모르는 노베 수준 설명] 스트로마가 뭐예요?');
+    expect(explainRequestLabel('  ', 'traps')).toBe('[헷갈리는 포인트·암기법]');
+    expect(explainRequestLabel(' why? ', null)).toBe('why?');
+    expect(explainRequestLabel(undefined, null)).toBeNull();
   });
 
   it('replays earlier turns so follow-ups have context', () => {

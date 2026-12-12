@@ -194,6 +194,17 @@ describe('AiService', () => {
     expect((calls.at(-1)!.body as { model: string }).model).toBe('anthropic/claude-sonnet-5.5');
   });
 
+  it('sends a preset explanation request and saves it under the preset label', async () => {
+    const { svc, calls, tables } = setup();
+    await svc.connectOpenRouter('alice', 'code123', 'v'.repeat(43));
+    const r = await svc.explain('alice', 'qa', { type: 'essay', text: 'X' }, '그림으로', [], undefined, null, 'visual');
+    expect(r.followUp).toBe('[그래픽·표·차트로 부가 설명] 그림으로');
+    expect(tables.AiChatTurn!.at(-1)!.followUp).toBe('[그래픽·표·차트로 부가 설명] 그림으로');
+    const prompt = JSON.stringify(calls.at(-1)!.body);
+    expect(prompt).toContain('Explain this mainly through visuals');
+    expect(prompt).toContain('그림으로');
+  });
+
   it('keeps one active credential, and removal wipes the key and promotes the next', async () => {
     const { svc, tables } = setup();
     await svc.saveKey('alice', 'anthropic', 'sk-ant-alice-key-1111');
