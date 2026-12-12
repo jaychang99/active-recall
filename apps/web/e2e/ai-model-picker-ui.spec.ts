@@ -108,6 +108,11 @@ test('the AI model picker lists models cheapest first with per-1M prices and sav
   await expect(options.nth(5)).toContainText('무료');
   await expect(options.nth(6)).toContainText('가격 변동');
   await expect(page.getByTestId('ai-model-menu')).toContainText('1M 토큰당 입력 / 출력 (USD)');
+  // Every listed vendor here has an official logo (OpenAI/Anthropic/OpenRouter as text-coloured masks).
+  await expect(page.getByTestId('ai-model-vendor').locator('[data-logo=""]')).toHaveCount(0);
+  await expect(options.nth(3).locator('img')).toHaveAttribute('src', '/ai-vendors/gemini-color.svg');
+  await page.waitForTimeout(300); // let the open animation finish
+  await page.screenshot({ path: `/tmp/recall-ai-settings-menu-${page.viewportSize()!.width}.png` });
   // The chosen model's price shows on the trigger once the list is loaded.
   await expect(trigger).toContainText('입력 $0.075 · 출력 $0.3');
 

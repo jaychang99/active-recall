@@ -9,6 +9,7 @@ import { formatDateTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AiModelPicker } from '@/components/ai/model-picker';
+import { VendorIcon } from '@/components/ai/vendor-icon';
 import { Panel } from '@/components/ui/misc';
 
 const KEY_PLACEHOLDER: Record<Exclude<AiProvider, 'openrouter'>, string> = { anthropic: 'sk-ant-…', openai: 'sk-…' };
@@ -99,7 +100,7 @@ export function AiConnectionsPanel() {
           <section className="pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-medium">OpenRouter <span className="ml-1 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent-soft-ink">추천</span></h3>
+                <h3 className="flex items-center gap-1.5 text-sm font-medium"><VendorIcon vendor="openrouter" />OpenRouter <span className="ml-1 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent-soft-ink">추천</span></h3>
                 <p className="text-[12px] text-ink-3">OpenRouter에 로그인해 승인하면 내 계정 전용 키가 발급됩니다. Claude·GPT 등 여러 모델을 한 계정으로 쓸 수 있습니다.</p>
               </div>
               {!byProvider.has('openrouter') ? (
@@ -113,7 +114,7 @@ export function AiConnectionsPanel() {
             const label = s.providers.find((x) => x.provider === p)?.label ?? p;
             return (
               <section key={p} className="py-4 last:pb-0">
-                <h3 className="text-sm font-medium">{label} API 키</h3>
+                <h3 className="flex items-center gap-1.5 text-sm font-medium"><VendorIcon vendor={p} />{label} API 키</h3>
                 <p className="text-[12px] text-ink-3"><a className="underline underline-offset-2" href={KEY_CONSOLE[p].href} target="_blank" rel="noreferrer">{KEY_CONSOLE[p].label}</a>에서 만든 키를 붙여 넣으세요. 저장 전에 키가 실제로 작동하는지 확인합니다.{cred ? ' 새 키를 넣으면 기존 키를 바꿉니다.' : ''}</p>
                 {cred ? <ConnectedRow key={cred.updatedAt} cred={cred} m={m} /> : null}
                 <KeyForm provider={p} label={label} m={m} />

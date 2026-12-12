@@ -74,7 +74,7 @@ export function AiModelPicker({ cred, compact = false, className }: { cred: Pick
           aria-label={`${cred.label} 모델 선택 (지금: ${current})`}
           data-testid={`ai-model-picker-${cred.provider}`}
         >
-          <VendorIcon vendor={vendorOfModel(cred.provider, current)} className="h-3.5 w-3.5" />
+          <VendorIcon vendor={vendorOfModel(cred.provider, current)} model={current} className="h-3.5 w-3.5" />
           <span className="truncate font-mono">{current}</span>
           {currentInfo?.pricing ? <span className="shrink-0 text-ink-3 tabular" data-testid="ai-model-price">{formatPricing(currentInfo.pricing)}</span> : null}
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-ink-3" />
@@ -143,7 +143,9 @@ export function AiModelPicker({ cred, compact = false, className }: { cred: Pick
                     data-model={r.kind === 'default' ? '' : id}
                   >
                     <Check className={cn('h-3.5 w-3.5 shrink-0 text-accent', selected ? 'opacity-100' : 'opacity-0')} />
-                    {r.kind === 'model' ? <VendorIcon vendor={r.model.vendor?.id ?? cred.provider} label={r.model.vendor?.label} /> : <span className="h-4 w-4 shrink-0" />}
+                    {r.kind === 'model' ? <VendorIcon vendor={r.model.vendor?.id ?? cred.provider} model={r.model.id} label={r.model.vendor?.label} />
+                      : r.kind === 'default' ? <VendorIcon vendor={vendorOfModel(cred.provider, r.id)} model={r.id} />
+                      : <span className="h-4 w-4 shrink-0" />}
                     <span className="min-w-0 flex-1">
                       {r.kind === 'default' ? (
                         <><span className="block text-[13px] text-ink">기본값으로</span><span className="block truncate font-mono text-[11px] text-ink-3">{id}</span></>
