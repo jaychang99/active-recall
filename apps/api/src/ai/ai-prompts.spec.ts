@@ -72,6 +72,9 @@ describe('explainPrompt', () => {
     const visual = explainPrompt(essay, null, null, undefined, [], null, 'visual');
     expect(visual.user).toContain(EXPLAIN_PRESETS.visual.instruction);
     expect(visual.user).toContain('```mermaid');
+    expect(visual.user).toContain('```html-live');
+    expect(visual.user).toMatch(/sliders.*buttons.*select boxes/);
+    expect(visual.system).toContain('```html-live');
     expect(visual.user).not.toContain('Explain this question more deeply.');
     expect(visual.user).not.toContain('Their own words');
     const beginner = explainPrompt(essay, null, null, '스트로마가 뭐예요?', [], null, 'beginner');

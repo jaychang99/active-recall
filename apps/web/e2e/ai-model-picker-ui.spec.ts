@@ -50,7 +50,7 @@ function sessionResponse(resumed: boolean) {
 async function mockApp(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const ai = { errors, model: 'deepseek/deepseek-v4.1-flash' as string | null, patches: [] as unknown[], asks: [] as { followUp?: string; preset?: string }[] };
+  const ai = { errors, model: 'deepseek/deepseek-v4.1-flash' as string | null, patches: [] as unknown[], asks: [] as { followUp?: string; preset?: string }[], answerText: '설명입니다.' };
   await page.context().addCookies([{ name: 'authjs.session-token', value: 'ui-test-session', url: process.env.E2E_BASE_URL ?? 'http://localhost:3000' }]);
   await page.route('**/*', async (route) => {
     const r = route.request();
@@ -77,7 +77,7 @@ async function mockApp(page: Page) {
       // Recorded like the API does: "[preset label] own words".
       const label = AI_EXPLAIN_PRESETS.find((p) => p.key === body.preset)?.label;
       const followUp = label ? `[${label}]${body.followUp ? ` ${body.followUp}` : ''}` : body.followUp ?? null;
-      const turn: AiChatTurn = { id: `t${ai.asks.length}`, questionId: question.id, reviewRound: 1, followUp, text: '설명입니다.', provider: 'openrouter', model: ai.model ?? 'anthropic/claude-sonnet-5.5', createdAt: at };
+      const turn: AiChatTurn = { id: `t${ai.asks.length}`, questionId: question.id, reviewRound: 1, followUp, text: ai.answerText, provider: 'openrouter', model: ai.model ?? 'anthropic/claude-sonnet-5.5', createdAt: at };
       return json(turn);
     }
     if (path === '/study/sessions/open') return json(sessionResponse(false));
@@ -216,5 +216,46 @@ test('the study AI panel asks in a multi-line box and switches the model in plac
   expect(box.x).toBeGreaterThan(answer.x + 8);
   await turns.nth(1).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `/tmp/recall-ai-thread-${page.viewportSize()!.width}.png` });
+  expect(ai.errors).toEqual([]);
+});
+
+// A slider widget the way the visual preset asks for one; it also probes what the sandbox lets it reach.
+const LIVE_WIDGET = `슬라이더를 움직여 보세요.
+
+\`\`\`html-live
+<label>창 크기 <input id="w" type="range" min="1" max="10" value="3"> <b id="v">3</b></label>
+<div id="bar" style="height:20px;width:30%;background:var(--accent);transition:width .2s"></div>
+<p id="probe"></p>
+<script>
+  const w = document.getElementById('w');
+  w.addEventListener('input', () => { document.getElementById('v').textContent = w.value; document.getElementById('bar').style.width = w.value * 10 + '%'; });
+  const reach = [];
+  try { reach.push('parent:' + parent.document.title); } catch { reach.push('parent:blocked'); }
+  try { reach.push('storage:' + localStorage.length); } catch { reach.push('storage:blocked'); }
+  try { reach.push('cookie:' + document.cookie); } catch { reach.push('cookie:blocked'); }
+  document.getElementById('probe').textContent = reach.join(' ') + ' theme:' + window.recall.theme + ' ink:' + (getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() ? 'set' : 'missing');
+</script>
+\`\`\``;
+
+test('an html-live block in an AI answer runs its script in a sandbox that cannot reach the app', async ({ page }) => {
+  const ai = await mockApp(page);
+  ai.answerText = LIVE_WIDGET;
+  await page.goto('/study/all?mode=cram');
+  await page.getByTestId('reveal-btn').click();
+  await page.getByTestId('ai-ask').fill('그림으로');
+  await page.getByTestId('ai-ask').press('Enter');
+  const block = page.getByTestId('html-live-block');
+  await expect(block).toBeVisible();
+  const frame = page.frameLocator('[data-testid="html-live-block"] iframe');
+  // No parent DOM, no storage, no cookies (WebKit returns '' instead of throwing); the app's colours arrive.
+  await expect(frame.locator('#probe')).toHaveText(/^parent:blocked storage:blocked cookie:(blocked)? theme:light ink:set$/);
+  await frame.locator('#w').fill('8');
+  await expect(frame.locator('#v')).toHaveText('8');
+  // The frame grows to its content instead of a fixed box with a scrollbar.
+  const height = await block.locator('iframe').evaluate((el) => el.getBoundingClientRect().height);
+  expect(height).toBeGreaterThan(60);
+  expect(height).toBeLessThan(200);
+  await block.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `/tmp/recall-html-live-${page.viewportSize()!.width}.png` });
   expect(ai.errors).toEqual([]);
 });

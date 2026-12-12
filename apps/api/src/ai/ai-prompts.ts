@@ -127,12 +127,16 @@ export function parseEssayGrade(q: EssayQuestion, text: string): EssayGradeSugge
   };
 }
 
+/** How to write a runnable ```html-live block (web `HtmlLiveBlock`: sandboxed iframe, full JS). */
+const HTML_LIVE_GUIDE = `a self-contained HTML snippet with CSS and <script> that runs with full JavaScript in a sandboxed frame (no access to the app, cookies or storage; libraries may be loaded from https://cdn.jsdelivr.net, e.g. Chart.js, D3, Plotly, p5, three.js). Use it whenever interaction teaches more than a still picture: sliders that change a parameter and redraw a graph or simulation ("what happens if..."), buttons that step through a process or animate it, select boxes or toggles that switch between cases, a small form or quiz that checks the learner's input and explains, live calculators, interactive Chart.js/D3 charts. Make it polished and lively: clear layout, smooth transitions, hover states, labelled controls with the current value shown, a sensible starting state that already shows something meaningful. Colours: the CSS variables --ink, --ink-2, --ink-3, --line, --accent, --ok, --bad, --warn, --bg-elevated (also in window.recall.colors, with window.recall.theme = "light" | "dark") so it reads in both themes; keep the background transparent. The frame is about 100% of the text column wide (often 360-760 px) and grows to its content height: make it responsive, no fixed widths over 360 px, no alert/prompt/confirm, no pop-ups. Keep it under about 6 KB of code (it does not count toward any word limit) and make sure it runs without errors; finish the block even if that means less prose`;
+
 const EXPLAIN_SYSTEM = `You are a patient tutor inside a spaced-repetition study app.
 The learner just answered a question and wants a deeper explanation than the one bundled with it.
 Explain why the correct answer is correct, and if the learner's answer is wrong or partial, pinpoint the misunderstanding.
 Add one memorable way to remember it (a contrast, mnemonic or example) when it helps.
 Stay grounded in the question, its answer key and explanation; say so when something is uncertain instead of guessing.
 Answer in the same language as the question, in Markdown (GFM; LaTeX math with $...$ is supported). Keep it under about 300 words unless the request below sets another length or the learner asks for more.
+Visuals are rendered too: \`\`\`mermaid diagrams, \`\`\`svg drawings, GFM tables and \`\`\`html-live blocks. Use one when it explains better than prose, never as decoration. Interactive html-live elements (sliders, buttons, select boxes, toggles, small forms or quizzes, simulations, animated step-throughs, interactive charts) are encouraged when the concept has a parameter to vary, a process over time, cause and effect or cases to compare, or the learner asks for one. An \`\`\`html-live block is ${HTML_LIVE_GUIDE}.
 The learner sees the question exactly as given under "Question as shown on screen": its lists are in on-screen order and each entry's "label" is the number or letter printed next to it. Ids and the original order are internal; never mention them.
 The order of options changes every review round, so a number alone is ambiguous later. Whenever you refer to an option, statement, item, row or category, write its on-screen label in parentheses followed by a short paraphrase of its content, e.g. "(2) 서버가 SYN+ACK를 보낸다". Never refer to one by its number or letter alone.
 The bundled explanation may number options in their original order; do not copy its numbering, use the on-screen labels.
@@ -158,8 +162,9 @@ export const EXPLAIN_PRESETS = {
 - a \`\`\`mermaid block (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, mindmap, timeline, pie, quadrantChart) for processes, message exchanges, state changes, structures and hierarchies. Wrap any label with spaces or punctuation in double quotes (A["x (y)"]), keep each diagram under about 15 nodes, and make sure the syntax is valid;
 - a GFM table to compare options, cases or properties side by side; when the learner's answer differs from the correct one, include a row or column that contrasts the two;
 - an \`\`\`svg block (one self-contained <svg viewBox="..." xmlns="http://www.w3.org/2000/svg">, under 4 KB, no scripts, links or external references, text as <text>, 2-3 colours that read on light and dark backgrounds) for geometry, number lines, graphs of functions and quantitative charts such as bar or line charts;
+- an \`\`\`html-live block: ${HTML_LIVE_GUIDE};
 - LaTeX ($...$, $$...$$) for formulas.
-Use 1-3 visuals, each showing something prose alone would not. Put one short sentence before each saying what to look at, and keep the prose around them brief (under about 250 words of text). No ASCII art.`,
+Use 1-3 visuals, each showing something prose alone would not. Prefer an interactive html-live block when the concept involves a parameter, a process over time, cause and effect or comparing cases, but do not force interactivity onto something a table or a static diagram already shows well. Put one short sentence before each visual saying what to look at or try, and keep the prose around them brief (under about 250 words of text). No ASCII art.`,
   },
   traps: {
     label: '헷갈리는 포인트·암기법',

@@ -12,9 +12,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { cn, copyToClipboard } from '@/lib/utils';
 import { circledLabel, ClozeContext, labelDiagramBlanks, rehypeClozeBlanks, useClozeConfig, type ClozeRenderConfig } from './cloze-blanks';
-import { MermaidBlock, SvgBlock } from './rich-blocks';
+import { HtmlLiveBlock, MermaidBlock, SvgBlock } from './rich-blocks';
 
-const RICH_LANGS = new Set(['mermaid', 'svg']);
+const RICH_LANGS = new Set(['mermaid', 'svg', 'html-live']);
 
 /** Allow http(s), mailto, relative and data:image URLs (react-markdown blocks data: by default). */
 function urlTransform(url: string): string {
@@ -27,7 +27,8 @@ function urlTransform(url: string): string {
  *  (rehype-sanitize, see sanitize-schema.ts) BEFORE KaTeX/highlighting add their own markup.
  *  With `cloze`, `{{id}}` placeholders anywhere in the text (paragraphs, table cells, HTML tables, lists…) render as the
  *  control returned by `cloze.render(id)`; placeholders inside ```mermaid / ```svg fences become ①②③ labels with the
- *  controls listed under the drawing. See cloze-blanks.ts. */
+ *  controls listed under the drawing. See cloze-blanks.ts. Raw HTML in the text is never executed (<script> and on*
+ *  handlers are stripped); runnable HTML/JS goes in a ```html-live fence, which runs in a sandboxed iframe. */
 export function Markdown({ children, className, inline, cloze }: { children: string; className?: string; inline?: boolean; cloze?: ClozeRenderConfig }) {
   const Wrapper = inline ? 'span' : 'div';
   return (
@@ -41,7 +42,7 @@ export function Markdown({ children, className, inline, cloze }: { children: str
             [rehypeSanitize, sanitizeSchema],
             ...(cloze ? [rehypeClozeBlanks] : []),
             [rehypeKatex, { throwOnError: false, strict: 'ignore' }],
-            [rehypeHighlight, { detect: false, ignoreMissing: true, plainText: ['mermaid', 'svg', 'text', 'txt'] }],
+            [rehypeHighlight, { detect: false, ignoreMissing: true, plainText: ['mermaid', 'svg', 'html-live', 'text', 'txt'] }],
           ]}
           urlTransform={urlTransform}
           components={inline ? inlineComponents : components}
@@ -71,7 +72,8 @@ const components: Components = {
 // Inline snippets (including revealed cloze answers) live inside paragraphs and labels.
 const inlineComponents: Components = { ...components, p: ({ children }) => <span>{children}</span> };
 
-/** ```mermaid / ```svg fences become diagrams; everything else is a copyable code block. */
+/** ```mermaid / ```svg fences become diagrams, ```html-live runs as a sandboxed page (full JS, see HtmlLiveBlock);
+ *  everything else (```html included) is a copyable code block. */
 function Pre({ children }: ComponentProps<'pre'>) {
   const cloze = useClozeConfig();
   const child = Array.isArray(children) ? children[0] : children;
@@ -79,6 +81,7 @@ function Pre({ children }: ComponentProps<'pre'>) {
   const lang = /language-([\w-]+)/.exec(props?.className ?? '')?.[1]?.toLowerCase();
   if (lang && RICH_LANGS.has(lang)) {
     const raw = extractText(props?.children);
+    if (lang === 'html-live') return <HtmlLiveBlock code={raw} />;
     const { code, found } = cloze ? labelDiagramBlanks(raw, cloze.ids) : { code: raw, found: [] };
     const block = lang === 'mermaid' ? <MermaidBlock code={code} /> : <SvgBlock code={code} />;
     if (!cloze || found.length === 0) return block;

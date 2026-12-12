@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from './markdown';
+import { htmlLiveDocument } from './rich-blocks';
 
 describe('Markdown renderer', () => {
   it('keeps inline answers valid inside a paragraph without nested block elements', () => {
@@ -66,5 +67,31 @@ describe('Markdown renderer', () => {
     expect(container.querySelector('b')?.textContent).toBe('bold');
     expect(container.querySelector('.katex')).not.toBeNull();
     expect(container.querySelector('del')?.textContent).toBe('gone');
+  });
+  it('runs ```html-live in a script-only sandbox (no same-origin), while ```html stays a code block', async () => {
+    const md = '```html-live\n<button id="b">+1</button><script>document.getElementById("b").onclick=()=>{}</script>\n```\n\n```html\n<b>code</b>\n```';
+    const { container, findByTitle } = render(<Markdown>{md}</Markdown>);
+    const frame = (await findByTitle('HTML 실행 결과')) as HTMLIFrameElement;
+    const sandbox = frame.getAttribute('sandbox') ?? '';
+    expect(sandbox.split(' ')).toContain('allow-scripts');
+    expect(sandbox).not.toContain('allow-same-origin');
+    expect(sandbox).not.toContain('allow-top-navigation');
+    expect(sandbox).not.toContain('allow-popups');
+    expect(frame.getAttribute('srcdoc')).toContain('<script>document.getElementById("b")');
+    // the plain html fence is shown as code, not executed
+    expect(container.querySelectorAll('iframe')).toHaveLength(1);
+    expect(container.querySelector('pre code')?.textContent).toContain('<b>code</b>');
+  });
+  it('builds the html-live document with theme colours and a height reporter, keeping full documents intact', () => {
+    const snippet = htmlLiveDocument('<p>hi</p>', 'dark', { ink: '#eee', accent: '#4af' });
+    expect(snippet).toMatch(/^<!doctype html><html><head>/);
+    expect(snippet).toContain('color-scheme:dark;--ink:#eee;--accent:#4af;');
+    expect(snippet).toContain('"theme":"dark"');
+    expect(snippet).toContain('recallHtmlLive');
+    expect(snippet).toContain('<body><p>hi</p></body>');
+    const full = htmlLiveDocument('<!doctype html><html lang="ko"><head><title>t</title></head><body>x</body></html>', 'light', {});
+    expect(full.startsWith('<!doctype html><html lang="ko"><head><meta charset')).toBe(true);
+    expect(full).toContain('<title>t</title>');
+    expect(full.match(/<head/g)).toHaveLength(1);
   });
 });

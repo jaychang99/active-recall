@@ -183,7 +183,8 @@ export class AiService {
     const history: ExplainTurn[] = saved.length ? saved.reverse().map((t) => ({ question: t.followUp, answer: t.text, reviewRound: t.reviewRound, viewSeed: t.viewSeed })) : clientHistory;
     const grade = answer ? gradeAnswer(q, answer) : null;
     const prompt = explainPrompt(q, answer, grade, followUp, history, viewSeed, preset);
-    const res = await this.run(userId, prompt.system, prompt.user, 4000);
+    // Room for a runnable html-live block (about 6 KB of code) on top of the prose.
+    const res = await this.run(userId, prompt.system, prompt.user, 7000);
     if (!res.text.trim()) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI가 빈 답을 돌려줬습니다. 다시 시도하세요.');
     const turn = await this.prisma.aiChatTurn.create({ data: { userId, questionId, reviewRound: round, followUp: explainRequestLabel(followUp, preset), text: res.text.trim(), provider: res.provider, model: res.model, viewSeed } });
     return chatTurnView(turn);
