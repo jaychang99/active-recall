@@ -4,10 +4,11 @@ import { Check, KeyRound, LogIn, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { AI_STATUS_KEY, effectiveModel, startOpenRouterLogin, useAiModels, useAiStatus, type AiCredentialInfo, type AiProvider, type AiStatus } from '@/lib/ai';
+import { AI_STATUS_KEY, startOpenRouterLogin, useAiStatus, type AiCredentialInfo, type AiProvider, type AiStatus } from '@/lib/ai';
 import { formatDateTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input, Label } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
+import { AiModelPicker } from '@/components/ai/model-picker';
 import { Panel } from '@/components/ui/misc';
 
 const KEY_PLACEHOLDER: Record<Exclude<AiProvider, 'openrouter'>, string> = { anthropic: 'sk-ant-…', openai: 'sk-…' };
@@ -40,13 +41,6 @@ function useAiMutations() {
 }
 
 function ConnectedRow({ cred, m }: { cred: AiCredentialInfo; m: ReturnType<typeof useAiMutations> }) {
-  const [model, setModel] = useState(cred.model ?? '');
-  // The list is fetched with this credential's own key the first time the field is focused.
-  const [wantModels, setWantModels] = useState(false);
-  const models = useAiModels(cred.provider, wantModels);
-  const dirty = (model.trim() || null) !== (cred.model ?? null);
-  const listId = `ai-models-${cred.provider}`;
-  const known = models.data?.models.find((x) => x.id === model.trim());
   return (
     <div className="mt-2 space-y-2 rounded-md border border-line bg-muted/40 p-3" data-testid={`ai-connected-${cred.provider}`}>
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -58,34 +52,12 @@ function ConnectedRow({ cred, m }: { cred: AiCredentialInfo; m: ReturnType<typeo
           <Button size="sm" variant="ghost" loading={m.remove.isPending && m.remove.variables === cred.provider} onClick={() => { if (confirm(`${cred.label} 연결을 해제할까요? 저장된 키가 지워집니다.`)) m.remove.mutate(cred.provider); }} data-testid={`ai-remove-${cred.provider}`}><Trash2 className="h-3.5 w-3.5" /> 연결 해제</Button>
         </div>
       </div>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => { e.preventDefault(); if (dirty) m.update.mutate({ provider: cred.provider, model: model.trim() || null }); }}
-      >
-        <Label htmlFor={`ai-model-${cred.provider}`} className="text-[12px] text-ink-3">모델</Label>
-        <Input
-          id={`ai-model-${cred.provider}`}
-          list={listId}
-          className="h-8 min-w-0 flex-1 font-mono text-[13px] sm:max-w-80"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          onFocus={() => setWantModels(true)}
-          placeholder={`${cred.defaultModel ?? ''} (기본값)`}
-          spellCheck={false}
-          autoComplete="off"
-          data-testid={`ai-model-${cred.provider}`}
-        />
-        <datalist id={listId}>{models.data?.models.map((x) => <option key={x.id} value={x.id}>{x.name !== x.id ? x.name : undefined}</option>)}</datalist>
-        {dirty ? <Button size="sm" type="submit" loading={m.update.isPending && m.update.variables?.model !== undefined} data-testid={`ai-model-save-${cred.provider}`}>모델 저장</Button> : null}
-        {!dirty && cred.model ? <Button size="sm" variant="ghost" onClick={() => { setModel(''); m.update.mutate({ provider: cred.provider, model: null }); }}>기본값으로</Button> : null}
-      </form>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[12px] text-ink-3">모델</span>
+        <AiModelPicker cred={cred} />
+      </div>
       <p className="text-[11px] text-ink-3">
-        지금 쓰는 모델: <span className="font-mono">{effectiveModel(cred)}</span>
-        {' · '}
-        {models.isFetching ? '내 키로 쓸 수 있는 모델 목록을 불러오는 중…'
-          : models.isError ? '모델 목록을 불러오지 못했습니다. 모델 이름을 직접 입력하세요.'
-          : models.data ? `내 키로 쓸 수 있는 모델 ${models.data.models.length}개 — 입력해서 검색하세요.${model.trim() && !known ? ' (목록에 없는 이름)' : known && known.name !== known.id ? ` (${known.name})` : ''}`
-          : '입력란을 누르면 내 키로 쓸 수 있는 모델 목록이 나옵니다.'}
+        누르면 내 키로 쓸 수 있는 모델 목록이 나옵니다{cred.provider === 'openrouter' ? ' (싼 순서, 1M 토큰당 가격 표시)' : ''}. 목록에 없는 이름도 입력해 쓸 수 있고, 학습 화면의 AI 패널에서도 바로 바꿀 수 있습니다.
       </p>
     </div>
   );

@@ -41,10 +41,13 @@ export function useAiStatus() {
   return useQuery({ queryKey: AI_STATUS_KEY, queryFn: () => api<AiStatus>('/ai/status'), staleTime: 5 * 60_000 });
 }
 
-export interface AiModelInfo { id: string; name: string }
+/** USD per 1M tokens. Only OpenRouter reports prices; Anthropic/OpenAI models come with `null`. */
+export interface AiModelPricing { input: number; output: number }
+/** `vendor` (OpenRouter only) is the maker: `id` is the model id's prefix ("openai"), used for the group heading and logo. */
+export interface AiModelInfo { id: string; name: string; pricing: AiModelPricing | null; vendor: { id: string; label: string } | null }
 export interface AiModelList { provider: AiProvider; defaultModel: string; current: string; models: AiModelInfo[] }
 
-/** Models the user's own key for `provider` can call, listed live by the API with that key. */
+/** Models the user's own key for `provider` can call, listed live by the API with that key (OpenRouter: by vendor, then cheapest first). */
 export function useAiModels(provider: AiProvider, enabled = true) {
   return useQuery({ queryKey: ['ai-models', provider], queryFn: () => api<AiModelList>(`/ai/credentials/${provider}/models`), enabled, staleTime: 60 * 60_000, retry: false });
 }
@@ -60,6 +63,19 @@ export function useUpdateAiCredential() {
 }
 
 /** The model a credential actually uses: the user's choice, else the provider default. */
+/** "$0.3" style price for one side of a per-1M-token price; 0 is free. */
+export function formatPrice(n: number): string {
+  if (n === 0) return '무료';
+  const v = n < 1 ? Number(n.toPrecision(2)) : Number(n.toFixed(2));
+  return `$${v}`;
+}
+
+/** "입력 $0.3 · 출력 $2.5" for a model's per-1M-token price (or "무료" when both sides are free). */
+export function formatPricing(p: AiModelPricing): string {
+  if (p.input === 0 && p.output === 0) return '무료';
+  return `입력 ${formatPrice(p.input)} · 출력 ${formatPrice(p.output)}`;
+}
+
 export const effectiveModel = (c: Pick<AiCredentialInfo, 'model' | 'defaultModel'>) => c.model ?? c.defaultModel ?? '';
 
 // ---- OpenRouter OAuth (PKCE) ----

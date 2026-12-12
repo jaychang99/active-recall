@@ -77,6 +77,20 @@ function setup(master: Buffer | null = randomBytes(32)) {
         : url.includes('/auth/keys') ? { key: 'sk-or-v1-fromoauth9999' }
           : url.startsWith('https://api.anthropic.com/v1/models')
             ? { data: [{ id: 'claude-old', display_name: 'Old', created_at: '2025-01-01' }, { id: 'claude-new', display_name: 'New', created_at: '2026-06-01' }] }
+            : url === 'https://openrouter.ai/api/v1/models'
+              ? { data: [
+                  { id: 'pricey/big', name: 'Big', created: 3, pricing: { prompt: '0.000003', completion: '0.000015' } },
+                  { id: 'openrouter/auto', name: 'Auto', created: 9, pricing: { prompt: '-1', completion: '-1' } },
+                  { id: 'cheap/small', name: 'Small', created: 1, pricing: { prompt: '0.0000003', completion: '0.0000025' } },
+                  { id: 'cheap/small:free', name: 'Small (free)', created: 2, pricing: { prompt: '0', completion: '0' } },
+                  { id: 'img/gen', name: 'Image', created: 5, architecture: { output_modalities: ['image'] }, pricing: { prompt: '0', completion: '0' } },
+                  { id: 'anthropic/claude-haiku-5.5', name: 'Claude Haiku', created: 4, pricing: { prompt: '0.000001', completion: '0.000005' } },
+                  { id: 'openai/gpt-5.5', name: 'GPT-5.5', created: 6, pricing: { prompt: '0.000005', completion: '0.00003' } },
+                  { id: 'openai/gpt-5.5-mini', name: 'GPT-5.5 mini', created: 6, pricing: { prompt: '0.0000004', completion: '0.0000016' } },
+                  { id: 'x-ai/grok-5', name: 'Grok 5', created: 7, pricing: { prompt: '0.000003', completion: '0.000015' } },
+                  { id: 'google/gemini-3-flash', name: 'Gemini 3 Flash', created: 8, pricing: { prompt: '0.0000003', completion: '0.0000025' } },
+                  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek Flash', created: 8, pricing: { prompt: '0.000000075', completion: '0.0000003' } },
+                ] }
             : url === 'https://api.openai.com/v1/models'
               ? { data: [{ id: 'gpt-5.5', created: 2 }, { id: 'text-embedding-3-large', created: 3 }, { id: 'gpt-4o-realtime', created: 4 }, { id: 'o4-mini', created: 1 }] }
               : {},
@@ -125,6 +139,28 @@ describe('AiService', () => {
     expect(o.models.map((m) => m.id)).toEqual(['gpt-5.5', 'o4-mini']); // chat models only
     expect(calls.at(-1)!.headers.authorization).toBe('Bearer sk-alice-openai-2222');
     await expect(svc.models('bob', 'anthropic')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
+  });
+
+  it('lists OpenRouter models by vendor, then cheapest first, with prices per 1M tokens', async () => {
+    const { svc } = setup();
+    await svc.connectOpenRouter('alice', 'code123', 'v'.repeat(43));
+    const r = await svc.models('alice', 'openrouter');
+    // OpenAI > DeepSeek > Google > Anthropic > xAI, then the other vendors alphabetically; price order inside each.
+    expect(r.models.map((m) => m.id)).toEqual([
+      'openai/gpt-5.5-mini', 'openai/gpt-5.5',
+      'deepseek/deepseek-v4.1-flash',
+      'google/gemini-3-flash',
+      'anthropic/claude-haiku-5.5',
+      'x-ai/grok-5',
+      'cheap/small:free', 'cheap/small',
+      'openrouter/auto',
+      'pricey/big',
+    ]);
+    expect(r.models.map((m) => m.vendor?.label)).toEqual(['OpenAI', 'OpenAI', 'DeepSeek', 'Google', 'Anthropic', 'xAI (Grok)', 'cheap', 'cheap', 'openrouter', 'pricey']);
+    expect(r.models.find((m) => m.id === 'x-ai/grok-5')!.vendor).toEqual({ id: 'x-ai', label: 'xAI (Grok)' });
+    expect(r.models.find((m) => m.id === 'cheap/small')!.pricing).toEqual({ input: 0.3, output: 2.5 });
+    expect(r.models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash')!.pricing).toEqual({ input: 0.075, output: 0.3 });
+    expect(r.models.find((m) => m.id === 'openrouter/auto')!.pricing).toBeNull(); // "-1" = price varies
   });
 
   it("refuses a ciphertext moved into another user's row", async () => {

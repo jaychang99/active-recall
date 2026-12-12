@@ -123,9 +123,65 @@ export async function exchangeOpenRouterCode(code: string, codeVerifier: string,
   return data.key;
 }
 
+/** USD per 1M tokens, as the provider reports it (only OpenRouter's model list carries prices). */
+export interface AiModelPricing {
+  input: number;
+  output: number;
+}
+
 export interface AiModelInfo {
   id: string;
   name: string;
+  pricing: AiModelPricing | null;
+  /** OpenRouter only: the model's maker (`id` = the id prefix, e.g. "openai"), shown as a group heading with its logo. */
+  vendor: { id: string; label: string } | null;
+}
+
+/**
+ * OpenRouter vendors in the order the picker lists them (OpenRouter's public API has no popularity ranking, so this is
+ * a fixed order); every other vendor follows, alphabetically. The key is the id prefix, e.g. "openai/gpt-5.5".
+ */
+export const VENDOR_ORDER: { prefix: string; label: string }[] = [
+  { prefix: 'openai', label: 'OpenAI' },
+  { prefix: 'deepseek', label: 'DeepSeek' },
+  { prefix: 'google', label: 'Google' },
+  { prefix: 'anthropic', label: 'Anthropic' },
+  { prefix: 'x-ai', label: 'xAI (Grok)' },
+];
+
+/** "openai/gpt-5.5" → "openai" (OpenRouter's "~vendor/…" alias ids count as that vendor). */
+export function vendorPrefix(id: string): string {
+  return id.replace(/^~/, '').split('/')[0]!.toLowerCase();
+}
+
+function vendorRank(prefix: string): number {
+  const i = VENDOR_ORDER.findIndex((v) => v.prefix === prefix);
+  return i === -1 ? VENDOR_ORDER.length : i;
+}
+
+/** OpenRouter prices are USD-per-token strings; "-1" (or anything unparsable) means "varies" (e.g. openrouter/auto). */
+function perMillion(v: unknown): number | null {
+  const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : NaN;
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Number((n * 1_000_000).toPrecision(6));
+}
+
+/**
+ * By vendor (VENDOR_ORDER, then the rest alphabetically), then cheapest first by input + output price within a
+ * vendor; models without a price go last in their vendor; ties keep the newer model first.
+ */
+export function byVendorThenPrice<T extends { id: string; pricing: AiModelPricing | null; created: number }>(models: T[]): T[] {
+  const cost = (m: T) => (m.pricing ? m.pricing.input + m.pricing.output : Infinity);
+  return models.slice().sort((a, b) => {
+    const va = vendorPrefix(a.id);
+    const vb = vendorPrefix(b.id);
+    return vendorRank(va) - vendorRank(vb) || va.localeCompare(vb) || cost(a) - cost(b) || (a.pricing?.input ?? 0) - (b.pricing?.input ?? 0) || b.created - a.created;
+  });
+}
+
+function vendorOf(id: string): { id: string; label: string } {
+  const prefix = vendorPrefix(id);
+  return { id: prefix, label: VENDOR_ORDER.find((v) => v.prefix === prefix)?.label ?? prefix };
 }
 
 const MAX_MODELS = 400;
@@ -133,7 +189,11 @@ const MAX_MODELS = 400;
 const OPENAI_CHAT = /^(gpt-|o\d|chatgpt-)/;
 const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|embedding|image|moderation|search|instruct|dall-e|whisper)/;
 
-/** The models the user's own key can call, newest first (fetched live with that key; nothing is cached). */
+/**
+ * The models the user's own key can call (fetched live with that key; nothing is cached). OpenRouter reports prices,
+ * so its list is grouped by vendor (see VENDOR_ORDER) and cheapest first within each, with per-1M-token prices;
+ * Anthropic and OpenAI list no prices and come newest first.
+ */
 export async function listModels(provider: AiProvider, key: string, fetchImpl: Fetch = fetch): Promise<AiModelInfo[]> {
   if (provider === 'anthropic') {
     const data = (await send(fetchImpl, 'https://api.anthropic.com/v1/models?limit=1000', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } })) as {
@@ -143,7 +203,7 @@ export async function listModels(provider: AiProvider, key: string, fetchImpl: F
       .slice()
       .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
       .slice(0, MAX_MODELS)
-      .map((m) => ({ id: m.id, name: m.display_name || m.id }));
+      .map((m) => ({ id: m.id, name: m.display_name || m.id, pricing: null, vendor: null }));
   }
   if (provider === 'openai') {
     const data = (await send(fetchImpl, 'https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } })) as { data?: { id: string; created?: number }[] };
@@ -151,14 +211,19 @@ export async function listModels(provider: AiProvider, key: string, fetchImpl: F
       .filter((m) => OPENAI_CHAT.test(m.id) && !OPENAI_NOT_CHAT.test(m.id))
       .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
       .slice(0, MAX_MODELS)
-      .map((m) => ({ id: m.id, name: m.id }));
+      .map((m) => ({ id: m.id, name: m.id, pricing: null, vendor: null }));
   }
   const data = (await send(fetchImpl, 'https://openrouter.ai/api/v1/models', { headers: { authorization: `Bearer ${key}` } })) as {
-    data?: { id: string; name?: string; created?: number; architecture?: { output_modalities?: string[] } }[];
+    data?: { id: string; name?: string; created?: number; architecture?: { output_modalities?: string[] }; pricing?: { prompt?: unknown; completion?: unknown } }[];
   };
-  return (data?.data ?? [])
+  const priced = (data?.data ?? [])
     .filter((m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text'))
-    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+    .map((m) => {
+      const input = perMillion(m.pricing?.prompt);
+      const output = perMillion(m.pricing?.completion);
+      return { id: m.id, name: m.name || m.id, created: m.created ?? 0, pricing: input !== null && output !== null ? { input, output } : null };
+    });
+  return byVendorThenPrice(priced)
     .slice(0, MAX_MODELS)
-    .map((m) => ({ id: m.id, name: m.name || m.id }));
+    .map(({ id, name, pricing }) => ({ id, name, pricing, vendor: vendorOf(id) }));
 }
