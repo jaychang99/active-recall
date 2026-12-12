@@ -43,11 +43,14 @@ export function useAiStatus() {
 
 /** USD per 1M tokens. Only OpenRouter reports prices; Anthropic/OpenAI models come with `null`. */
 export interface AiModelPricing { input: number; output: number }
-/** `vendor` (OpenRouter only) is the maker: `id` is the model id's prefix ("openai"), used for the group heading and logo. */
-export interface AiModelInfo { id: string; name: string; pricing: AiModelPricing | null; vendor: { id: string; label: string } | null }
+/**
+ * `vendor` (OpenRouter only) is the maker: `id` is the model id's prefix ("openai"), used for the logo and group heading;
+ * `rank` is its group's place in the picker's vendor view (OpenAI > DeepSeek > Google > Anthropic > xAI, then A–Z).
+ */
+export interface AiModelInfo { id: string; name: string; pricing: AiModelPricing | null; vendor: { id: string; label: string; rank: number } | null }
 export interface AiModelList { provider: AiProvider; defaultModel: string; current: string; models: AiModelInfo[] }
 
-/** Models the user's own key for `provider` can call, listed live by the API with that key (OpenRouter: by vendor, then cheapest first). */
+/** Models the user's own key for `provider` can call, listed live by the API with that key (OpenRouter: cheapest first, each with its vendor's group rank). */
 export function useAiModels(provider: AiProvider, enabled = true) {
   return useQuery({ queryKey: ['ai-models', provider], queryFn: () => api<AiModelList>(`/ai/credentials/${provider}/models`), enabled, staleTime: 60 * 60_000, retry: false });
 }

@@ -809,17 +809,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
         {phase !== 'answering' && !grade ? <LoadingState label="결과를 불러오는 중…" className="min-h-24" /> : null}
         {phase !== 'answering' && grade ? (
           <div className="space-y-4" data-testid="result">
-            <div className="flex flex-wrap items-center gap-3">
-              <Verdict grade={grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} />
-              <div className="ml-auto flex flex-wrap items-center gap-1">
-                <CopyQuestionButtons item={item} answer={answer} grade={revealedBeforeAnswer ? null : grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} hintUsed={hintUsed} shortcuts={shortcutsOn} viewSeed={viewSeed} />
-                <Button size="sm" variant="ghost" onClick={() => setShowPrevious((v) => !v)} kbd="R" aria-expanded={showPrevious} aria-controls="previous-responses" data-testid="previous-toggle">
-                  <History className="h-4 w-4" /> {showPrevious ? '이전 응답 접기' : '이전 응답 보기'}{previous.query.isSuccess ? <span className="tabular text-ink-3">{previous.items.length}</span> : null}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setShowExplanation((v) => !v)} kbd="E">{showExplanation ? '해설 접기' : '해설 보기'}</Button>
-              </div>
-            </div>
-            {showPrevious ? <PreviousResponsesPanel id="previous-responses" question={item.question} answerKey={grade.answerKey ?? null} items={previous.items} loading={previous.query.isPending} error={previous.query.isError} onRetry={() => void previous.query.refetch()} hideRound={roundHidden} /> : null}
+            <Verdict grade={grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} />
             {item.question.type === 'essay' && !revealedBeforeAnswer && answer?.type === 'essay' ? (
               <AiEssayGrade
                 key={`ai-grade:${cardKey}`}
@@ -832,6 +822,15 @@ export function StudyScreen({ params }: { params: StudyParams }) {
               />
             ) : null}
             <ExplanationPanel explanation={grade.explanation} source={item.question.source} meta={metaControl} open={showExplanation} />
+            {/* The copy/prompt tools sit right above the AI panel; 이전 응답 opens just below them. */}
+            <div className="flex flex-wrap items-center gap-1" data-testid="result-tools">
+              <CopyQuestionButtons item={item} answer={answer} grade={revealedBeforeAnswer ? null : grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} hintUsed={hintUsed} shortcuts={shortcutsOn} viewSeed={viewSeed} />
+              <Button size="sm" variant="ghost" onClick={() => setShowPrevious((v) => !v)} kbd="R" aria-expanded={showPrevious} aria-controls="previous-responses" data-testid="previous-toggle">
+                <History className="h-4 w-4" /> {showPrevious ? '이전 응답 접기' : '이전 응답 보기'}{previous.query.isSuccess ? <span className="tabular text-ink-3">{previous.items.length}</span> : null}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setShowExplanation((v) => !v)} kbd="E">{showExplanation ? '해설 접기' : '해설 보기'}</Button>
+            </div>
+            {showPrevious ? <PreviousResponsesPanel id="previous-responses" question={item.question} answerKey={grade.answerKey ?? null} items={previous.items} loading={previous.query.isPending} error={previous.query.isError} onRetry={() => void previous.query.refetch()} hideRound={roundHidden} /> : null}
             <AiExplainPanel key={`ai-explain:${cardKey}`} questionId={item.questionId} round={item.reviewRound} viewSeed={viewSeed} answer={revealedBeforeAnswer && !hasAnswer(answer) ? null : answer} allowNotes={!isBrowse} hideRound={roundHidden} />
             {!isBrowse ? <LlmLinksPanel questionId={item.questionId} round={item.reviewRound} hideRound={roundHidden} /> : null}
             {phase === 'submitted' ? (

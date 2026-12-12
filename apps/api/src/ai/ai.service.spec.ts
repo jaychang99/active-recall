@@ -141,12 +141,24 @@ describe('AiService', () => {
     await expect(svc.models('bob', 'anthropic')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
   });
 
-  it('lists OpenRouter models by vendor, then cheapest first, with prices per 1M tokens', async () => {
+  it('lists OpenRouter models cheapest first with prices per 1M tokens and each vendor\'s group rank', async () => {
     const { svc } = setup();
     await svc.connectOpenRouter('alice', 'code123', 'v'.repeat(43));
     const r = await svc.models('alice', 'openrouter');
-    // OpenAI > DeepSeek > Google > Anthropic > xAI, then the other vendors alphabetically; price order inside each.
+    // Input + output price, then input price, then newest first; "price varies" last.
     expect(r.models.map((m) => m.id)).toEqual([
+      'cheap/small:free',
+      'deepseek/deepseek-v4.1-flash',
+      'openai/gpt-5.5-mini',
+      'google/gemini-3-flash', 'cheap/small',
+      'anthropic/claude-haiku-5.5',
+      'x-ai/grok-5', 'pricey/big',
+      'openai/gpt-5.5',
+      'openrouter/auto',
+    ]);
+    // The vendor view (a stable sort by rank): OpenAI > DeepSeek > Google > Anthropic > xAI, then the rest alphabetically.
+    const grouped = r.models.slice().sort((a, b) => a.vendor!.rank - b.vendor!.rank);
+    expect(grouped.map((m) => m.id)).toEqual([
       'openai/gpt-5.5-mini', 'openai/gpt-5.5',
       'deepseek/deepseek-v4.1-flash',
       'google/gemini-3-flash',
@@ -156,8 +168,8 @@ describe('AiService', () => {
       'openrouter/auto',
       'pricey/big',
     ]);
-    expect(r.models.map((m) => m.vendor?.label)).toEqual(['OpenAI', 'OpenAI', 'DeepSeek', 'Google', 'Anthropic', 'xAI (Grok)', 'cheap', 'cheap', 'openrouter', 'pricey']);
-    expect(r.models.find((m) => m.id === 'x-ai/grok-5')!.vendor).toEqual({ id: 'x-ai', label: 'xAI (Grok)' });
+    expect(r.models.find((m) => m.id === 'x-ai/grok-5')!.vendor).toEqual({ id: 'x-ai', label: 'xAI (Grok)', rank: 4 });
+    expect(r.models.find((m) => m.id === 'cheap/small')!.vendor).toEqual({ id: 'cheap', label: 'cheap', rank: 5 });
     expect(r.models.find((m) => m.id === 'cheap/small')!.pricing).toEqual({ input: 0.3, output: 2.5 });
     expect(r.models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash')!.pricing).toEqual({ input: 0.075, output: 0.3 });
     expect(r.models.find((m) => m.id === 'openrouter/auto')!.pricing).toBeNull(); // "-1" = price varies

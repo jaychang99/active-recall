@@ -14,17 +14,18 @@ const status = (model: string | null): AiStatus => ({
   credentials: [{ provider: 'openrouter', label: 'OpenRouter', keyHint: '…9999', model, defaultModel: 'anthropic/claude-sonnet-5.5', active: true, lastUsedAt: null, updatedAt: at }],
   active: { provider: 'openrouter', label: 'OpenRouter', model: model ?? 'anthropic/claude-sonnet-5.5' },
 });
-// The API returns OpenRouter models by vendor, then cheapest first (see ai-providers.ts); the picker keeps that order.
-const v = (id: string, label: string) => ({ id, label });
+// The API returns OpenRouter models cheapest first, each with its vendor's group rank (see ai-providers.ts).
+const v = (id: string, label: string, rank: number) => ({ id, label, rank });
 const models: AiModelList = {
   provider: 'openrouter', defaultModel: 'anthropic/claude-sonnet-5.5', current: 'deepseek/deepseek-v4.1-flash',
   models: [
-    { id: 'openai/gpt-5.5-mini', name: 'GPT-5.5 mini', pricing: { input: 0.4, output: 1.6 }, vendor: v('openai', 'OpenAI') },
-    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', pricing: { input: 0.075, output: 0.3 }, vendor: v('deepseek', 'DeepSeek') },
-    { id: 'google/gemini-3-flash', name: 'Gemini 3 Flash', pricing: { input: 0.3, output: 2.5 }, vendor: v('google', 'Google') },
-    { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5', pricing: { input: 3, output: 15 }, vendor: v('anthropic', 'Anthropic') },
-    { id: 'meta-llama/llama-5-8b:free', name: 'Llama 5 8B (free)', pricing: { input: 0, output: 0 }, vendor: v('meta-llama', 'meta-llama') },
-    { id: 'openrouter/auto', name: 'Auto Router', pricing: null, vendor: v('openrouter', 'openrouter') },
+    { id: 'meta-llama/llama-5-8b:free', name: 'Llama 5 8B (free)', pricing: { input: 0, output: 0 }, vendor: v('meta-llama', 'meta-llama', 4) },
+    { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', pricing: { input: 0.075, output: 0.3 }, vendor: v('deepseek', 'DeepSeek', 1) },
+    { id: 'openai/gpt-5.5-mini', name: 'GPT-5.5 mini', pricing: { input: 0.4, output: 1.6 }, vendor: v('openai', 'OpenAI', 0) },
+    { id: 'google/gemini-3-flash', name: 'Gemini 3 Flash', pricing: { input: 0.3, output: 2.5 }, vendor: v('google', 'Google', 2) },
+    { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5', pricing: { input: 3, output: 15 }, vendor: v('anthropic', 'Anthropic', 3) },
+    { id: 'openai/gpt-5.5', name: 'GPT-5.5', pricing: { input: 5, output: 30 }, vendor: v('openai', 'OpenAI', 0) },
+    { id: 'openrouter/auto', name: 'Auto Router', pricing: null, vendor: v('openrouter', 'openrouter', 5) },
   ],
 };
 
@@ -92,27 +93,42 @@ async function mockApp(page: Page) {
   return ai;
 }
 
-test('the AI model picker lists models cheapest first with per-1M prices and saves a pick at once', async ({ page }) => {
+test('the AI model picker lists models cheapest first, groups them by vendor on demand, and saves a pick at once', async ({ page }) => {
   const ai = await mockApp(page);
   await page.goto('/settings#ai');
   const trigger = page.getByTestId('ai-model-picker-openrouter');
   await expect(trigger).toContainText('deepseek/deepseek-v4.1-flash');
   await trigger.click();
   const options = page.getByTestId('ai-model-option');
-  // 기본값 row first (a non-default model is chosen), then the list grouped by vendor, each headed by its logo.
+  const ids = () => options.evaluateAll((els) => els.map((e) => e.getAttribute('data-model')));
+  // Default: 기본값 row first (a non-default model is chosen), then every vendor mixed, cheapest first, no vendor headings.
   await expect(options.first()).toContainText('기본값으로');
-  await expect(page.getByTestId('ai-model-vendor')).toHaveText([/OpenAI$/, /DeepSeek$/, /Google$/, /Anthropic$/, /meta-llama$/, /openrouter$/]);
-  await expect(options.nth(1)).toContainText('$0.4 / $1.6');
+  await expect.poll(ids).toEqual(['', 'meta-llama/llama-5-8b:free', 'deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5-mini', 'google/gemini-3-flash', 'anthropic/claude-sonnet-5.5', 'openai/gpt-5.5', 'openrouter/auto']);
+  await expect(page.getByTestId('ai-model-vendor')).toHaveCount(0);
+  const toggle = page.getByTestId('ai-model-view-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(options.nth(1)).toContainText('무료');
   await expect(options.nth(2)).toContainText('$0.075 / $0.3');
-  await expect(options.nth(4)).toContainText('$3 / $15');
-  await expect(options.nth(5)).toContainText('무료');
-  await expect(options.nth(6)).toContainText('가격 변동');
-  await expect(page.getByTestId('ai-model-menu')).toContainText('1M 토큰당 입력 / 출력 (USD)');
+  await expect(options.nth(3)).toContainText('$0.4 / $1.6');
+  await expect(options.nth(7)).toContainText('가격 변동');
+  await expect(options.nth(4).locator('img')).toHaveAttribute('src', '/ai-vendors/gemini-color.svg');
+
+  // 벤더사별로 보기: grouped (OpenAI > DeepSeek > Google > Anthropic > …), still cheapest first inside each, focus stays in search.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('ai-model-search')).toBeFocused();
+  await expect(page.getByTestId('ai-model-vendor')).toHaveText([/OpenAI$/, /DeepSeek$/, /Google$/, /Anthropic$/, /meta-llama$/, /openrouter$/]);
+  await expect.poll(ids).toEqual(['', 'openai/gpt-5.5-mini', 'openai/gpt-5.5', 'deepseek/deepseek-v4.1-flash', 'google/gemini-3-flash', 'anthropic/claude-sonnet-5.5', 'meta-llama/llama-5-8b:free', 'openrouter/auto']);
   // Every listed vendor here has an official logo (OpenAI/Anthropic/OpenRouter as text-coloured masks).
   await expect(page.getByTestId('ai-model-vendor').locator('[data-logo=""]')).toHaveCount(0);
-  await expect(options.nth(3).locator('img')).toHaveAttribute('src', '/ai-vendors/gemini-color.svg');
   await page.waitForTimeout(300); // let the open animation finish
   await page.screenshot({ path: `/tmp/recall-ai-settings-menu-${page.viewportSize()!.width}.png` });
+  // The choice is remembered when the picker opens again.
+  await page.keyboard.press('Escape');
+  await trigger.click();
+  await expect(page.getByTestId('ai-model-view-toggle')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('ai-model-vendor').first()).toHaveText(/OpenAI$/);
+  await expect(page.getByTestId('ai-model-menu')).toContainText('1M 토큰당 입력 / 출력 (USD)');
   // The chosen model's price shows on the trigger once the list is loaded.
   await expect(trigger).toContainText('입력 $0.075 · 출력 $0.3');
 
@@ -140,6 +156,11 @@ test('the study AI panel asks in a multi-line box and switches the model in plac
   const ask = page.getByTestId('ai-ask');
   await expect(ask).toBeVisible();
   expect(await ask.evaluate((el) => el.tagName)).toBe('TEXTAREA');
+  // The copy/prompt tools sit right above the AI panel, below the explanation.
+  const tools = (await page.getByTestId('result-tools').boundingBox())!;
+  const panel = (await page.getByTestId('ai-explain').boundingBox())!;
+  expect(tools.y + tools.height).toBeLessThanOrEqual(panel.y + 1);
+  expect(tools.y).toBeGreaterThan((await page.getByTestId('verdict').boundingBox())!.y);
   // The model line sits below the question box, not beside it.
   const askBox = (await ask.boundingBox())!;
   const sourceBox = (await page.getByTestId('ai-source').boundingBox())!;

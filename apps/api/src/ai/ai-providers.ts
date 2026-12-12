@@ -133,12 +133,19 @@ export interface AiModelInfo {
   id: string;
   name: string;
   pricing: AiModelPricing | null;
-  /** OpenRouter only: the model's maker (`id` = the id prefix, e.g. "openai"), shown as a group heading with its logo. */
-  vendor: { id: string; label: string } | null;
+  /** OpenRouter only: the model's maker (`id` = the id prefix, e.g. "openai"), shown with its logo. */
+  vendor: AiModelVendor | null;
+}
+
+/** `rank` = the vendor's group position in the picker's vendor view (see vendorRanks). */
+export interface AiModelVendor {
+  id: string;
+  label: string;
+  rank: number;
 }
 
 /**
- * OpenRouter vendors in the order the picker lists them (OpenRouter's public API has no popularity ranking, so this is
+ * OpenRouter vendors in the order the picker's vendor view lists them (OpenRouter's public API has no popularity ranking, so this is
  * a fixed order); every other vendor follows, alphabetically. The key is the id prefix, e.g. "openai/gpt-5.5".
  */
 export const VENDOR_ORDER: { prefix: string; label: string }[] = [
@@ -166,22 +173,24 @@ function perMillion(v: unknown): number | null {
   return Number((n * 1_000_000).toPrecision(6));
 }
 
-/**
- * By vendor (VENDOR_ORDER, then the rest alphabetically), then cheapest first by input + output price within a
- * vendor; models without a price go last in their vendor; ties keep the newer model first.
- */
-export function byVendorThenPrice<T extends { id: string; pricing: AiModelPricing | null; created: number }>(models: T[]): T[] {
+/** Cheapest first by input + output price, then input price; models without a price go last; ties keep the newer model first. */
+export function byPrice<T extends { pricing: AiModelPricing | null; created: number }>(models: T[]): T[] {
   const cost = (m: T) => (m.pricing ? m.pricing.input + m.pricing.output : Infinity);
-  return models.slice().sort((a, b) => {
-    const va = vendorPrefix(a.id);
-    const vb = vendorPrefix(b.id);
-    return vendorRank(va) - vendorRank(vb) || va.localeCompare(vb) || cost(a) - cost(b) || (a.pricing?.input ?? 0) - (b.pricing?.input ?? 0) || b.created - a.created;
-  });
+  return models.slice().sort((a, b) => cost(a) - cost(b) || (a.pricing?.input ?? 0) - (b.pricing?.input ?? 0) || b.created - a.created);
 }
 
-function vendorOf(id: string): { id: string; label: string } {
+/**
+ * Each listed vendor's place in the picker's "벤더사별로 보기" view: VENDOR_ORDER first, then the rest alphabetically.
+ * The client groups by this rank with a stable sort, so each vendor keeps the cheapest-first order inside it.
+ */
+export function vendorRanks(ids: string[]): Map<string, number> {
+  const prefixes = [...new Set(ids.map(vendorPrefix))].sort((a, b) => vendorRank(a) - vendorRank(b) || a.localeCompare(b));
+  return new Map(prefixes.map((p, i) => [p, i]));
+}
+
+function vendorOf(id: string, ranks: Map<string, number>): AiModelVendor {
   const prefix = vendorPrefix(id);
-  return { id: prefix, label: VENDOR_ORDER.find((v) => v.prefix === prefix)?.label ?? prefix };
+  return { id: prefix, label: VENDOR_ORDER.find((v) => v.prefix === prefix)?.label ?? prefix, rank: ranks.get(prefix) ?? ranks.size };
 }
 
 const MAX_MODELS = 400;
@@ -191,7 +200,7 @@ const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|embedding|image|moderati
 
 /**
  * The models the user's own key can call (fetched live with that key; nothing is cached). OpenRouter reports prices,
- * so its list is grouped by vendor (see VENDOR_ORDER) and cheapest first within each, with per-1M-token prices;
+ * so its list comes cheapest first with per-1M-token prices and each model's vendor rank (see vendorRanks);
  * Anthropic and OpenAI list no prices and come newest first.
  */
 export async function listModels(provider: AiProvider, key: string, fetchImpl: Fetch = fetch): Promise<AiModelInfo[]> {
@@ -223,7 +232,7 @@ export async function listModels(provider: AiProvider, key: string, fetchImpl: F
       const output = perMillion(m.pricing?.completion);
       return { id: m.id, name: m.name || m.id, created: m.created ?? 0, pricing: input !== null && output !== null ? { input, output } : null };
     });
-  return byVendorThenPrice(priced)
-    .slice(0, MAX_MODELS)
-    .map(({ id, name, pricing }) => ({ id, name, pricing, vendor: vendorOf(id) }));
+  const listed = byPrice(priced).slice(0, MAX_MODELS);
+  const ranks = vendorRanks(listed.map((m) => m.id));
+  return listed.map(({ id, name, pricing }) => ({ id, name, pricing, vendor: vendorOf(id, ranks) }));
 }
