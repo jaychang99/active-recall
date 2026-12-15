@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   answerSignature,
   canonicalJson,
+  repairLatexEscapes,
   validateBatch,
   type Question,
   type QuestionBatch,
@@ -63,6 +64,8 @@ export class ImportsService {
 
   /** Dry run: schema + semantic validation, plus the diff against the database. */
   async plan(userId: string, input: unknown, strategy: ImportStrategy = 'upsert'): Promise<ImportPlan> {
+    // A LaTeX command written with one backslash (`\bmod`, `\frac`) parses as a control character; restore it.
+    input = repairLatexEscapes(input).value;
     const v = validateBatch(input);
     const base: ImportPlan = {
       ok: false,
@@ -136,6 +139,7 @@ export class ImportsService {
 
   /** Atomic commit: one invalid question → nothing is written. */
   async commit(userId: string, input: unknown, strategy: ImportStrategy = 'upsert'): Promise<ImportReport> {
+    input = repairLatexEscapes(input).value; // the same repair plan() applies, so the stored text and hashes match
     const plan = await this.plan(userId, input, strategy);
     if (!plan.ok) throw ApiError.unprocessable('Batch failed validation; nothing was imported', { issues: plan.issues });
     const batch = input as QuestionBatch;

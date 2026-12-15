@@ -10,3 +10,4 @@ export * from './regex';
 export * from './geometry';
 export * from './settings';
 export * from './view-order';
+export * from './latex-escapes';
