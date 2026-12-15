@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gradeAnswer, viewChoices, type CategorizeQuestion, type EssayQuestion, type SingleChoiceQuestion } from '@recall/contracts';
-import { EXPLAIN_PRESETS, essayGradePrompt, explainPrompt, explainRequestLabel, extractJsonObject, numberingLegend, parseEssayGrade } from './ai-prompts';
+import { gradeAnswer, viewChoices, type CategorizeQuestion, type EssayQuestion, type RecallCardQuestion, type SingleChoiceQuestion } from '@recall/contracts';
+import { EXPLAIN_PRESETS, essayGradePrompt, explainPrompt, explainRequestLabel, extractJsonObject, numberingLegend, parseEssayGrade, parseRecallGrade, recallGradePrompt } from './ai-prompts';
 
 const essay: EssayQuestion = {
   id: 'e1', type: 'essay', prompt: '광합성의 명반응과 암반응을 비교하시오.', difficulty: 3, tags: [],
@@ -28,6 +28,31 @@ describe('essay grading prompt', () => {
 
   it('marks an empty answer', () => {
     expect(essayGradePrompt(essay, '   ').user).toContain('(empty)');
+  });
+});
+
+describe('flashcard grading', () => {
+  const card: RecallCardQuestion = { id: 'c1', type: 'recall_card', prompt: 'TCP 3-way handshake의 두 번째 패킷은?', back: 'SYN+ACK', difficulty: 1, tags: [], explanation: { summary: 's' }, answer: { acceptedAnswers: ['SYN-ACK'] } };
+
+  it('shows the front, back, accepted answers and the learner answer', () => {
+    const p = recallGradePrompt(card, 'syn ack');
+    expect(p.user).toContain(card.prompt);
+    expect(p.user).toContain('# Back\nSYN+ACK');
+    expect(p.user).toContain('SYN-ACK');
+    expect(p.user).toContain('syn ack');
+    expect(p.system).toContain('"verdict"');
+  });
+
+  it('maps the verdict to one 2-point criterion', () => {
+    expect(parseRecallGrade('```json\n{"verdict":"Correct","comment":"같은 뜻","feedback":"좋음"}\n```')).toMatchObject({ verdict: 'correct', total: 2, maxScore: 2, criteria: [{ points: 2, comment: '같은 뜻' }] });
+    expect(parseRecallGrade('{"verdict":"partial"}')).toMatchObject({ verdict: 'partial', total: 1 });
+    expect(parseRecallGrade('{"verdict":"wrong","missing":["ACK",3]}')).toMatchObject({ verdict: 'wrong', total: 0, missing: ['ACK'] });
+  });
+
+  it('returns null without a known verdict', () => {
+    expect(parseRecallGrade('no json')).toBeNull();
+    expect(parseRecallGrade('{"verdict":"maybe"}')).toBeNull();
+    expect(parseRecallGrade('{"criteria":[]}')).toBeNull();
   });
 });
 

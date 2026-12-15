@@ -1,10 +1,10 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { gradeAnswer, type AnswerPayload, type EssayQuestion, type Question } from '@recall/contracts';
+import { gradeAnswer, type AnswerPayload, type EssayQuestion, type Question, type RecallCardQuestion } from '@recall/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiError } from '../common/api-error';
 import { CredentialCryptoError, decryptCredential, encryptCredential, keyHint, loadMasterKey } from './credential-crypto';
 import { AI_PROVIDERS, DEFAULT_MODELS, PROVIDER_LABEL, chat, exchangeOpenRouterCode, listModels, verifyKey, type AiProvider } from './ai-providers';
-import { MAX_HISTORY_TURNS, essayGradePrompt, explainPrompt, explainRequestLabel, parseEssayGrade, type EssayGradeSuggestion, type ExplainPreset, type ExplainTurn } from './ai-prompts';
+import { MAX_HISTORY_TURNS, essayGradePrompt, explainPrompt, explainRequestLabel, parseEssayGrade, parseRecallGrade, recallGradePrompt, type EssayGradeSuggestion, type ExplainPreset, type ExplainTurn } from './ai-prompts';
 
 type Fetch = typeof fetch;
 
@@ -144,15 +144,19 @@ export class AiService {
     return requested;
   }
 
-  /** Grades with the caller's own AI and saves the suggestion for that review round (re-grading replaces it). */
+  /**
+   * Grades an essay (per rubric criterion) or a flashcard (correct / partial / wrong against the back) with the
+   * caller's own AI and saves the result for that review round (re-grading replaces it).
+   */
   async gradeEssay(userId: string, questionId: string, text: string, reviewRound?: number) {
     const q = await this.loadQuestion(userId, questionId);
-    if (q.type !== 'essay') throw ApiError.badRequest('AI 채점은 서술형 문항에서만 쓸 수 있습니다.');
+    if (q.type !== 'essay' && q.type !== 'recall_card') throw ApiError.badRequest('AI 채점은 서술형·플래시카드 문항에서만 쓸 수 있습니다.');
     if (!text.trim()) throw ApiError.badRequest('채점할 답안이 비어 있습니다.');
     const round = await this.round(userId, questionId, reviewRound);
-    const prompt = essayGradePrompt(q as EssayQuestion, text);
-    const res = await this.run(userId, prompt.system, prompt.user, 4000);
-    const suggestion = parseEssayGrade(q as EssayQuestion, res.text);
+    const essay = q.type === 'essay';
+    const prompt = essay ? essayGradePrompt(q as EssayQuestion, text) : recallGradePrompt(q as RecallCardQuestion, text);
+    const res = await this.run(userId, prompt.system, prompt.user, essay ? 4000 : 3000);
+    const suggestion = essay ? parseEssayGrade(q as EssayQuestion, res.text) : parseRecallGrade(res.text);
     if (!suggestion) throw new ApiError(HttpStatus.BAD_GATEWAY, 'AI_BAD_OUTPUT', 'AI 채점 결과를 해석하지 못했습니다. 다시 시도하세요.');
     const saved = await this.prisma.aiEssayGrade.upsert({
       where: { questionId_reviewRound: { questionId, reviewRound: round }, userId },

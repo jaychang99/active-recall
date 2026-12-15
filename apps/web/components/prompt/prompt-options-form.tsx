@@ -133,7 +133,7 @@ export function PromptOptionsForm({ value: o, onChange, base = PROMPT_DEFAULTS, 
             <Row label="대주제" hint="예: 운영체제, 컴퓨터네트워크 전송 계층. 덱 ID·제목·과목이 auto면 여기서 정해집니다." {...row('mainTopic')} htmlFor={id('topic')}>
               <Input id={id('topic')} value={o.mainTopic} onChange={(e) => set('mainTopic', e.target.value)} placeholder="대주제" data-testid="prompt-main-topic" />
             </Row>
-            <Row label="소주제" hint="줄마다 하나. 문항을 소주제별로 고르게 배분하고 각 문항의 태그로 붙습니다. 비우면 대주제 전체." {...row('subtopics')} htmlFor={id('subtopics')}>
+            <Row label="소주제" hint="줄마다 하나 (Shift+Enter로 다음 줄). 문항을 소주제별로 고르게 배분하고 각 문항의 태그로 붙습니다. 비우면 대주제 전체." {...row('subtopics')} htmlFor={id('subtopics')}>
               <Textarea id={id('subtopics')} rows={4} value={subtopicsText} onChange={(e) => { setSubtopicsText(e.target.value); const next = parseSubtopics(e.target.value); setLastJoined(next.join('\n')); set('subtopics', next); }} placeholder={'프로세스 스케줄링\n교착 상태\n가상 메모리'} data-testid="prompt-subtopics" />
             </Row>
             <Row label="대상 학습자·수준" hint="선택. 난이도·용어·전제 지식의 기준이 됩니다." {...row('audienceLevel')} htmlFor={id('audience')}>

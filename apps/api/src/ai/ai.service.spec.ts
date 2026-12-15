@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { EssayQuestion } from '@recall/contracts';
+import type { EssayQuestion, RecallCardQuestion } from '@recall/contracts';
 import { assertTenantScoped } from '../prisma/tenant-guard';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AiService } from './ai.service';
@@ -67,11 +67,13 @@ const essay: EssayQuestion = {
   answer: { modelAnswer: 'X is Y.', maxScore: 2, rubric: [{ criterion: 'says Y', maxPoints: 2, guidance: 'Y' }] },
 };
 
+const card: RecallCardQuestion = { id: 'c1', type: 'recall_card', prompt: 'Capital of France?', back: 'Paris', difficulty: 1, tags: [], explanation: { summary: 's' } };
+
 function setup(master: Buffer | null = randomBytes(32)) {
   const { prisma, tables } = fakePrisma();
   const fetch = fakeFetch((url) =>
     url.includes('/v1/messages')
-      ? { model: 'claude-test', content: [{ type: 'text', text: '{"criteria":[{"index":0,"points":2,"comment":"ok"}],"feedback":"good","missing":[]}' }], usage: { input_tokens: 10, output_tokens: 5 } }
+      ? { model: 'claude-test', content: [{ type: 'text', text: '{"criteria":[{"index":0,"points":2,"comment":"ok"}],"verdict":"partial","comment":"half","feedback":"good","missing":[]}' }], usage: { input_tokens: 10, output_tokens: 5 } }
       : url.includes('/chat/completions')
         ? { model: 'gpt-test', choices: [{ message: { content: 'Because Y.' } }] }
         : url.includes('/auth/keys') ? { key: 'sk-or-v1-fromoauth9999' }
@@ -97,6 +99,7 @@ function setup(master: Buffer | null = randomBytes(32)) {
   );
   tables.Question!.push({ id: 'qa', userId: 'alice', deletedAt: null, payloadJson: essay });
   tables.Question!.push({ id: 'qb', userId: 'bob', deletedAt: null, payloadJson: essay });
+  tables.Question!.push({ id: 'qc', userId: 'alice', deletedAt: null, payloadJson: card });
   return { svc: new AiService(prisma, fetch.impl, master), tables, calls: fetch.calls };
 }
 
@@ -256,6 +259,17 @@ describe('AiService', () => {
     expect(list.grades.map((g) => [g.reviewRound, g.answerText])).toEqual([[2, 'X is Y, round two'], [1, 'X is Y!']]);
     expect(tables.AiEssayGrade).toHaveLength(2);
     await expect(svc.essayGrades('bob', 'qa')).rejects.toMatchObject({ response: { error: 'NOT_FOUND' } });
+  });
+
+  it('grades a flashcard against its back side and saves it like an essay grade', async () => {
+    const { svc, calls } = setup();
+    await svc.saveKey('alice', 'anthropic', 'sk-ant-alice-key-1111');
+    const g = await svc.gradeEssay('alice', 'qc', 'paris?');
+    expect(g).toMatchObject({ reviewRound: 1, verdict: 'partial', total: 1, maxScore: 2, answerText: 'paris?' });
+    expect(g.criteria).toHaveLength(1);
+    expect(JSON.stringify(calls.at(-1)!.body)).toContain('# Back\\nParis');
+    expect((await svc.essayGrades('alice', 'qc')).grades[0]).toMatchObject({ verdict: 'partial' });
+    await expect(svc.gradeEssay('alice', 'qc', '  ')).rejects.toMatchObject({ response: { error: 'BAD_REQUEST' } });
   });
 
   it('reports itself unavailable without a master key', async () => {

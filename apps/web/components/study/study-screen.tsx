@@ -34,7 +34,7 @@ import { StudyNav, type NavCell } from './study-nav';
 import { StudyRunner } from './study-runner';
 import { PreviousResponsesPanel, usePreviousResponses } from './previous-responses';
 import { LlmLinksPanel } from './llm-links';
-import { AiEssayGrade, AiExplainPanel } from './ai-assist';
+import { AiExplainPanel, AiGradePanel } from './ai-assist';
 import { AttemptCounters, AttemptCountersHelp } from './attempt-counters';
 import { LoadingState } from '@/components/ui/loading';
 import { useCelebrateCorrect } from './celebrate';
@@ -799,7 +799,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
 
         {phase === 'answering' ? (
           <StudyActions><div className="study-answer-actions grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap" data-submit-on-right={settings.mobileSubmitOnRight ?? false}>
-            <Button loading={gradeMut.isPending && !revealedBeforeAnswer} loadingLabel="채점 중…" variant="primary" size="lg" onClick={submit} disabled={gradeMut.isPending} kbd={typing ? '⌘⏎' : '⏎'} data-testid="submit-btn">제출</Button>
+            <Button loading={gradeMut.isPending && !revealedBeforeAnswer} loadingLabel="채점 중…" variant="primary" size="lg" onClick={submit} disabled={gradeMut.isPending} kbd="⏎" data-testid="submit-btn">제출</Button>
             <Button loading={gradeMut.isPending && revealedBeforeAnswer} loadingLabel="확인 중…" size="lg" onClick={reveal} disabled={gradeMut.isPending} kbd="Space" data-testid="reveal-btn"><Eye className="h-4 w-4" /> 정답 공개</Button>
             {item.hasHint ? <Button loading={hintPending} loadingLabel="힌트 확인…" disabled={gradeMut.isPending} variant="ghost" onClick={() => void showHint()} kbd="H" className="max-md:min-h-9 max-md:h-9"><Lightbulb className="h-4 w-4" /> 힌트</Button> : null}
             {!unrated ? <Button loading={cardMut.isPending && cardMut.variables?.action === 'bury'} variant="ghost" onClick={() => cardMut.mutate({ action: 'bury' })} kbd="S" className="max-md:min-h-9 max-md:h-9 sm:ml-auto"><SkipForward className="h-4 w-4" /> 내일로</Button> : null}
@@ -811,14 +811,30 @@ export function StudyScreen({ params }: { params: StudyParams }) {
           <div className="space-y-4" data-testid="result">
             <Verdict grade={grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} />
             {item.question.type === 'essay' && !revealedBeforeAnswer && answer?.type === 'essay' ? (
-              <AiEssayGrade
+              <AiGradePanel
                 key={`ai-grade:${cardKey}`}
+                kind="essay"
                 questionId={item.questionId}
                 round={item.reviewRound}
                 hideRound={roundHidden}
                 text={answer.text}
                 canApply={phase === 'submitted'}
-                onApply={(scores) => setAnswer((a) => (a?.type === 'essay' ? { ...a, selfScores: scores } : a))}
+                autoGrade
+                onApply={(g) => setAnswer((a) => (a?.type === 'essay' ? { ...a, selfScores: g.criteria.map((c) => c.points) } : a))}
+              />
+            ) : null}
+            {/* Flashcards: the AI's verdict fills 떠올렸나요?; a card with accepted answers keeps its string grade and only shows the AI's view. */}
+            {item.question.type === 'recall_card' && !revealedBeforeAnswer && answer?.type === 'recall_card' && answer.text?.trim() ? (
+              <AiGradePanel
+                key={`ai-grade:${cardKey}`}
+                kind="recall_card"
+                questionId={item.questionId}
+                round={item.reviewRound}
+                hideRound={roundHidden}
+                text={answer.text}
+                canApply={phase === 'submitted'}
+                autoGrade={!item.question.hasAcceptedAnswers || grade.grade.isCorrect !== true}
+                onApply={item.question.hasAcceptedAnswers ? null : (g) => setAnswer((a) => (a?.type === 'recall_card' ? { ...a, selfCorrect: g.verdict === 'correct' } : a))}
               />
             ) : null}
             <ExplanationPanel explanation={grade.explanation} source={item.question.source} meta={metaControl} open={showExplanation} />

@@ -34,10 +34,12 @@ test.describe('study flow (keyboard-first)', () => {
           await page.keyboard.press('Enter');
           break;
         case '서술형':
-          await page.getByLabel('서술형 답안').fill('TCP는 연결 지향이고 UDP는 비연결이다.\n둘째 줄');
-          await page.keyboard.press('Enter'); // newline, must not submit
+          await page.getByLabel('서술형 답안').fill('TCP는 연결 지향이고 UDP는 비연결이다.');
+          await page.keyboard.press('Shift+Enter'); // newline, must not submit
+          await page.keyboard.type('둘째 줄');
           await expect(screen).toHaveAttribute('data-phase', 'answering');
-          await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+          await expect(page.getByLabel('서술형 답안')).toHaveValue('TCP는 연결 지향이고 UDP는 비연결이다.\n둘째 줄');
+          await page.keyboard.press('Enter'); // every textarea: Enter submits
           break;
         case '빈칸':
           await page.getByLabel('빈칸 1').fill('4');

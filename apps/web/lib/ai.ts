@@ -13,11 +13,17 @@ export interface AiStatus {
   credentials: AiCredentialInfo[];
   active: { provider: AiProvider; label: string; model: string } | null;
 }
-/** An AI essay grading suggestion, saved per question and review round (re-grading a round replaces it). */
+/** A flashcard's AI verdict against its back side. */
+export type RecallVerdict = 'correct' | 'partial' | 'wrong';
+/**
+ * An AI grade, saved per question and review round (re-grading a round replaces it). Essays: one criterion per rubric
+ * line. Flashcards (recall_card): one 2-point criterion and `verdict`.
+ */
 export interface EssayGradeSuggestion {
   questionId: string; reviewRound: number; answerText: string; provider: AiProvider; model: string; gradedAt: string;
   criteria: { index: number; criterion: string; maxPoints: number; points: number; comment: string }[];
   total: number; maxScore: number; feedback: string; missing: string[];
+  verdict?: RecallVerdict;
 }
 /** One saved turn of a question's AI conversation; the thread spans every review round. `followUp` null = "explain this". */
 /**

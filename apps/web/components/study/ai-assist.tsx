@@ -1,11 +1,11 @@
 'use client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChartColumn, Lightbulb, NotebookPen, Send, Sparkles, Sprout, Trash2, UserRound } from 'lucide-react';
-import { useState } from 'react';
+import { ChartColumn, Lightbulb, NotebookPen, RotateCcw, Send, Sparkles, Sprout, Trash2, UserRound } from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { AnswerPayload } from '@recall/contracts';
 import { api, type NotesResponse } from '@/lib/api';
-import { AI_EXPLAIN_PRESETS, aiChatKey, aiEssayGradesKey, splitAiRequest, useAiChat, useAiEssayGrades, useAiStatus, useUpdateAiCredential, type AiChatTurn, type AiExplainPreset, type AiProvider, type EssayGradeSuggestion } from '@/lib/ai';
+import { AI_EXPLAIN_PRESETS, aiChatKey, aiEssayGradesKey, splitAiRequest, useAiChat, useAiEssayGrades, useAiStatus, useUpdateAiCredential, type AiChatTurn, type AiExplainPreset, type AiProvider, type EssayGradeSuggestion, type RecallVerdict } from '@/lib/ai';
 import { Markdown } from '@/components/questions/markdown';
 import { Button } from '@/components/ui/button';
 import { Select, Textarea } from '@/components/ui/input';
@@ -43,16 +43,6 @@ function AiSource({ usedModel, className }: { usedModel?: string; className?: st
       <span>· 내 키로 요청</span>
     </div>
   );
-}
-
-/**
- * Enter sends, Shift+Enter is a new line (⌘/Ctrl+Enter also sends). An Enter that confirms an IME composition (한글 조합)
- * never sends: `isComposing`, or keyCode 229 where Safari reports the composition end that way.
- */
-function submitOnEnter(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-  if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
-  e.preventDefault();
-  e.currentTarget.form?.requestSubmit();
 }
 
 const PRESET_ICON: Record<AiExplainPreset, typeof Sprout> = { beginner: Sprout, visual: ChartColumn, traps: Lightbulb };
@@ -112,21 +102,37 @@ function useAppendToNote(questionId: string, round: number) {
   });
 }
 
+const VERDICT_LABEL: Record<RecallVerdict, { label: string; cls: string }> = {
+  correct: { label: '정답', cls: 'text-ok-ink' },
+  partial: { label: '부분 정답', cls: 'text-warn-ink' },
+  wrong: { label: '오답', cls: 'text-bad-ink' },
+};
+
 function GradeDetail({ g }: { g: EssayGradeSuggestion }) {
+  const verdict = g.verdict ? VERDICT_LABEL[g.verdict] : null;
   return (
     <div className="space-y-3">
-      <div className="text-sm tabular" data-testid="ai-essay-total"><span className="text-lg font-semibold">{g.total}</span> / {g.maxScore}점</div>
-      <ul className="space-y-2">
-        {g.criteria.map((c) => (
-          <li key={c.index} className="grid gap-0.5">
-            <div className="flex items-baseline gap-2 text-sm">
-              <span className={cn('tabular font-semibold', c.points === c.maxPoints ? 'text-ok-ink' : c.points === 0 ? 'text-bad-ink' : 'text-warn-ink')}>{c.points}/{c.maxPoints}</span>
-              <Markdown inline className="prose-sm font-medium">{c.criterion}</Markdown>
-            </div>
-            {c.comment ? <Markdown className="prose-sm text-[13px] text-ink-2">{c.comment}</Markdown> : null}
-          </li>
-        ))}
-      </ul>
+      {verdict ? (
+        <div className="space-y-1" data-testid="ai-grade-verdict" data-verdict={g.verdict}>
+          <div className={cn('text-lg font-semibold', verdict.cls)}>{verdict.label}</div>
+          {g.criteria[0]?.comment ? <Markdown className="prose-sm text-[13px] text-ink-2">{g.criteria[0].comment}</Markdown> : null}
+        </div>
+      ) : (
+        <>
+          <div className="text-sm tabular" data-testid="ai-essay-total"><span className="text-lg font-semibold">{g.total}</span> / {g.maxScore}점</div>
+          <ul className="space-y-2">
+            {g.criteria.map((c) => (
+              <li key={c.index} className="grid gap-0.5">
+                <div className="flex items-baseline gap-2 text-sm">
+                  <span className={cn('tabular font-semibold', c.points === c.maxPoints ? 'text-ok-ink' : c.points === 0 ? 'text-bad-ink' : 'text-warn-ink')}>{c.points}/{c.maxPoints}</span>
+                  <Markdown inline className="prose-sm font-medium">{c.criterion}</Markdown>
+                </div>
+                {c.comment ? <Markdown className="prose-sm text-[13px] text-ink-2">{c.comment}</Markdown> : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {g.feedback ? <Markdown className="prose-sm text-[14px]">{g.feedback}</Markdown> : null}
       {g.missing.length ? (
         <div>
@@ -138,15 +144,29 @@ function GradeDetail({ g }: { g: EssayGradeSuggestion }) {
   );
 }
 
+const gradeSummary = (g: EssayGradeSuggestion) => (g.verdict ? VERDICT_LABEL[g.verdict].label : `${g.total}/${g.maxScore}점`);
+
 /**
- * Essay: the AI grades the learner's answer against the rubric and suggests per-criterion points.
- * Every result is saved for its review round (re-grading the round replaces it) and earlier rounds' results stay
- * listed. Nothing is applied until the learner presses 적용 (the self-assessment and the FSRS rating stay theirs).
+ * AI grading for essays (points per rubric criterion) and flashcards (정답 / 부분 정답 / 오답 against the back).
+ * With `autoGrade` (the answer was just submitted and the AI is connected) it grades by itself and hands the result
+ * to `onApply`, which fills the rubric scores or the 떠올렸나요? check; 다시 채점 grades again and re-applies. A saved
+ * result of this round for the same answer is applied instead of paying for a new one. Every result is saved for its
+ * review round (re-grading replaces it) and earlier rounds stay listed. The FSRS rating stays the learner's.
  */
-export function AiEssayGrade({ questionId, round, text, canApply, onApply, hideRound = false }: { questionId: string; round: number; text: string; canApply: boolean; onApply: (scores: number[]) => void; hideRound?: boolean }) {
+export function AiGradePanel({ questionId, round, text, kind, autoGrade, canApply, onApply, hideRound = false }: {
+  questionId: string; round: number; text: string; kind: 'essay' | 'recall_card';
+  /** Grade on its own when nothing usable is saved yet (only while `canApply`). */
+  autoGrade: boolean;
+  /** The card is still open for its self-assessment (submitted, not yet rated). */
+  canApply: boolean;
+  /** Null for a flashcard that is auto-graded by its accepted answers: the AI's verdict is shown, never applied. */
+  onApply: ((g: EssayGradeSuggestion) => void) | null;
+  hideRound?: boolean;
+}) {
   const status = useAiStatus();
   const qc = useQueryClient();
   const available = !!status.data?.available;
+  const active = !!status.data?.active;
   const saved = useAiEssayGrades(questionId, available);
   const grade = useMutation({
     mutationFn: () => api<EssayGradeSuggestion>(`/ai/questions/${questionId}/essay-grade`, { method: 'POST', json: { text, reviewRound: round } }),
@@ -156,25 +176,50 @@ export function AiEssayGrade({ questionId, round, text, canApply, onApply, hideR
   const grades = saved.data?.grades ?? [];
   const g = grades.find((x) => x.reviewRound === round) ?? null;
   const earlier = grades.filter((x) => x.reviewRound < round);
-  const active = !!status.data?.active;
+  const fresh = !!g && g.answerText.trim() === text.trim();
+  // Each result (by its time) is applied once; re-grading brings a new one. A manual change afterwards stays.
+  const appliedAt = useRef<string | null>(null);
+  const autoStarted = useRef(false);
+  const apply = useEffectEvent((x: EssayGradeSuggestion) => onApply?.(x));
+  const startGrading = useEffectEvent(() => grade.mutate());
+  useEffect(() => {
+    if (!canApply || !active || !text.trim() || saved.isPending || grade.isPending) return;
+    if (fresh && g) {
+      if (appliedAt.current !== g.gradedAt) {
+        appliedAt.current = g.gradedAt;
+        apply(g);
+      }
+      return;
+    }
+    if (autoGrade && !autoStarted.current) {
+      autoStarted.current = true;
+      startGrading();
+    }
+  }, [canApply, active, text, saved.isPending, grade.isPending, fresh, g, autoGrade]);
+
   if (!available || (!active && grades.length === 0)) return null;
   const roundLabel = (r: number) => (hideRound ? '이전 회차' : `${r}회차`);
+  const applied = !!onApply && canApply && fresh;
+  const appliedNote = kind === 'essay' ? 'AI 점수를 루브릭에 반영했습니다. 점수를 직접 눌러 고치거나 다시 채점할 수 있습니다.' : "AI 판정을 '떠올렸나요?'에 반영했습니다 (부분 정답은 틀림). 직접 바꾸거나 다시 채점할 수 있습니다.";
   return (
-    <section className="rounded-lg border border-line bg-elevated p-4" data-testid="ai-essay-grade" aria-label="AI 채점 제안">
+    <section className="rounded-lg border border-line bg-elevated p-4" data-testid="ai-essay-grade" aria-label="AI 채점" aria-busy={grade.isPending}>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Sparkles className="h-3.5 w-3.5 text-accent" /> AI 채점 제안</h3>
-        <div className="ml-auto flex gap-1.5">
-          {active ? <Button size="sm" variant={g ? 'ghost' : 'secondary'} loading={grade.isPending} loadingLabel="AI가 채점 중…" disabled={!text.trim()} onClick={() => grade.mutate()} data-testid="ai-essay-grade-btn">{g ? '다시 채점' : 'AI로 채점'}</Button> : null}
-          {g && canApply ? <Button size="sm" variant="primary" onClick={() => { onApply(g.criteria.map((c) => c.points)); toast.success('AI 점수를 루브릭에 적용했습니다'); }} data-testid="ai-essay-apply">점수 적용</Button> : null}
-        </div>
+        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2"><Sparkles className="h-3.5 w-3.5 text-accent" /> AI 채점</h3>
+        {applied && g ? <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-medium text-ok-ink" data-testid="ai-grade-applied">자동 반영됨</span> : null}
+        {active ? (
+          <Button className="ml-auto" size="sm" variant={g ? 'ghost' : 'secondary'} loading={grade.isPending} loadingLabel="AI가 채점 중…" disabled={!text.trim()} onClick={() => grade.mutate()} data-testid="ai-essay-grade-btn">
+            <RotateCcw className="h-3.5 w-3.5" /> {g ? '다시 채점' : 'AI로 채점'}
+          </Button>
+        ) : null}
       </div>
       {active ? <AiSource usedModel={g?.model} className="mt-2" /> : null}
       {!text.trim() ? <p className="mt-1 text-[12px] text-ink-3">답안을 쓰지 않아 채점할 내용이 없습니다.</p> : null}
+      {grade.isPending && !g ? <p className="mt-3 text-[13px] text-ink-3" role="status">AI가 답안을 채점하는 중…</p> : null}
       {g ? (
-        <div className="mt-3 space-y-3 rs-pop">
-          {g.answerText.trim() !== text.trim() ? <p className="text-[12px] text-warn-ink" data-testid="ai-essay-stale">저장된 채점은 지금과 다른 답안에 대한 결과입니다. 다시 채점하면 이 회차 결과를 바꿉니다.</p> : null}
+        <div className={cn('mt-3 space-y-3 rs-pop', grade.isPending && 'opacity-60')}>
+          {!fresh ? <p className="text-[12px] text-warn-ink" data-testid="ai-essay-stale">저장된 채점은 지금과 다른 답안에 대한 결과입니다. 다시 채점하면 이 회차 결과를 바꿉니다.</p> : null}
           <GradeDetail g={g} />
-          <p className="text-[11px] text-ink-3">AI 제안은 참고용이며 이 회차 기록으로 자동 저장됩니다. 루브릭 점수와 회상 난이도 평가는 직접 정하세요.</p>
+          <p className="text-[11px] text-ink-3">{applied ? appliedNote : 'AI 채점은 이 회차 기록으로 자동 저장됩니다.'} 회상 난이도 평가는 직접 정하세요.</p>
         </div>
       ) : null}
       {earlier.length ? (
@@ -184,7 +229,7 @@ export function AiEssayGrade({ questionId, round, text, canApply, onApply, hideR
             {earlier.map((x) => (
               <li key={x.reviewRound}>
                 <details className="group text-[13px]">
-                  <summary className="cursor-pointer select-none text-ink-2 tabular hover:text-ink">{roundLabel(x.reviewRound)} · <span className="font-semibold">{x.total}</span>/{x.maxScore}점</summary>
+                  <summary className="cursor-pointer select-none text-ink-2 tabular hover:text-ink">{roundLabel(x.reviewRound)} · <span className="font-semibold">{gradeSummary(x)}</span></summary>
                   <div className="mt-2 space-y-2 border-l-2 border-line pl-3">
                     <div>
                       <h5 className="text-[12px] font-semibold text-ink-3">그때 쓴 답안</h5>
@@ -242,7 +287,6 @@ export function AiExplainPanel({ questionId, round, viewSeed, answer, allowNotes
         rows={3}
         value={followUp}
         onChange={(e) => setFollowUp(e.target.value)}
-        onKeyDown={submitOnEnter}
         placeholder={turns.length ? '더 물어보기 (예: 다른 예시로 설명해 줘)\nEnter 보내기 · Shift+Enter 줄바꿈' : 'AI에게 궁금한 점을 물어보기\nEnter 보내기 · Shift+Enter 줄바꿈'}
         maxLength={2000}
         disabled={ask.isPending}

@@ -1,8 +1,9 @@
 /**
  * Prompts for the two AI features and the parser for the grader's JSON. Pure functions (unit-tested).
- * The AI only suggests: essay scores are applied by the learner, and FSRS ratings stay theirs.
+ * The AI only grades: its essay points and flashcard verdict fill the learner's self-assessment (which they can
+ * change or re-grade), and FSRS ratings stay theirs.
  */
-import { answerInLabels, onScreenQuestion, type AnswerPayload, type EssayQuestion, type GradeResult, type Question } from '@recall/contracts';
+import { answerInLabels, onScreenQuestion, type AnswerPayload, type EssayQuestion, type GradeResult, type Question, type RecallCardQuestion } from '@recall/contracts';
 
 export const MAX_ESSAY_CHARS = 20_000;
 export const MAX_FOLLOW_UP_CHARS = 2_000;
@@ -45,12 +46,23 @@ export interface EssayGradeCriterion {
   comment: string;
 }
 
+/** Flashcard (recall_card) verdict: the learner recalled the back side fully, partly, or not. */
+export type RecallVerdict = 'correct' | 'partial' | 'wrong';
+export const RECALL_VERDICTS: readonly RecallVerdict[] = ['correct', 'partial', 'wrong'];
+const RECALL_POINTS: Record<RecallVerdict, number> = { correct: 2, partial: 1, wrong: 0 };
+export const RECALL_CRITERION = '뒷면 내용을 떠올렸는가';
+
+/**
+ * An AI grade, saved per question and review round. Essays: one entry per rubric criterion. Flashcards: one
+ * criterion (2 = correct, 1 = partial, 0 = wrong) plus `verdict`, so both render the same way.
+ */
 export interface EssayGradeSuggestion {
   criteria: EssayGradeCriterion[];
   total: number;
   maxScore: number;
   feedback: string;
   missing: string[];
+  verdict?: RecallVerdict;
 }
 
 const GRADER_SYSTEM = `You are a strict but fair grader for a spaced-repetition study app.
@@ -74,6 +86,43 @@ export function essayGradePrompt(q: EssayQuestion, answerText: string) {
     .filter(Boolean)
     .join('\n\n');
   return { system: GRADER_SYSTEM, user };
+}
+
+const RECALL_GRADER_SYSTEM = `You are a strict but fair grader for a spaced-repetition flashcard app.
+The learner saw the front of a flashcard and typed what they recalled. Compare it with the back side.
+Judge meaning, not wording: a paraphrase, synonym, abbreviation or different language that states the same fact is correct; spelling slips are fine.
+"correct" = the essential content of the back is there and nothing stated is wrong. "partial" = some of the key content is there but an essential part is missing or slightly off. "wrong" = the key content is missing, wrong or contradicts the back.
+Base every judgement on the back side (and accepted answers if given); do not reward extra facts that are not asked for.
+Write the comment, feedback and missing items in the same language as the card.
+Respond with ONE JSON object and nothing else, in this shape:
+{"verdict":"correct|partial|wrong","comment":"one sentence on why","feedback":"1-3 sentences of feedback (Markdown allowed)","missing":["key idea the answer lacks"]}`;
+
+export function recallGradePrompt(q: RecallCardQuestion, answerText: string) {
+  const user = [
+    `# Front\n${q.prompt}`,
+    `# Back\n${q.back}`,
+    q.answer?.acceptedAnswers?.length ? `# Accepted short answers\n${q.answer.acceptedAnswers.join(' | ')}` : null,
+    `# Learner's answer\n${answerText.trim() ? answerText.slice(0, MAX_ESSAY_CHARS) : '(empty)'}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { system: RECALL_GRADER_SYSTEM, user };
+}
+
+/** Validates the flashcard grader's reply; null when it has no usable verdict. */
+export function parseRecallGrade(text: string): EssayGradeSuggestion | null {
+  const raw = extractJsonObject(text) as { verdict?: unknown; comment?: unknown; feedback?: unknown; missing?: unknown } | null;
+  const verdict = typeof raw?.verdict === 'string' ? (raw.verdict.trim().toLowerCase() as RecallVerdict) : null;
+  if (!raw || !verdict || !RECALL_VERDICTS.includes(verdict)) return null;
+  const points = RECALL_POINTS[verdict];
+  return {
+    criteria: [{ index: 0, criterion: RECALL_CRITERION, maxPoints: 2, points, comment: typeof raw.comment === 'string' ? raw.comment : '' }],
+    total: points,
+    maxScore: 2,
+    feedback: typeof raw.feedback === 'string' ? raw.feedback : '',
+    missing: Array.isArray(raw.missing) ? raw.missing.filter((m): m is string => typeof m === 'string').slice(0, 10) : [],
+    verdict,
+  };
 }
 
 /** First balanced {...} block in the text (models sometimes wrap JSON in prose or code fences). */

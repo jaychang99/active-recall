@@ -121,7 +121,7 @@ export function NotesPanel({ questionId, round, hideRound, focusSignal, classNam
             ref={ref}
             value={draft}
             rows={3}
-            placeholder={`${hideRound ? '이번 회차' : `${round}회차`} 복습에서 기억할 점, 헷갈린 이유, 암기 팁을 적어두세요. (자동 저장, Esc로 나가기)`}
+            placeholder={`${hideRound ? '이번 회차' : `${round}회차`} 복습에서 기억할 점, 헷갈린 이유, 암기 팁을 적어두세요. (자동 저장 · Enter 저장 · Shift+Enter 줄바꿈 · Esc 나가기)`}
             aria-label={hideRound ? '이번 회차 메모' : `${round}회차 메모`}
             data-testid="note-input"
             onChange={(e) => {
@@ -137,6 +137,7 @@ export function NotesPanel({ questionId, round, hideRound, focusSignal, classNam
               scheduleSave();
             }}
             onBlur={() => { if (dirtyRef.current) flush(); }}
+            onSubmitEnter={() => flush()}
             onKeyDown={(e) => {
               if (isComposing(e.nativeEvent)) return; // Esc/⌘S belong to the IME while a syllable is being built
               if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); }

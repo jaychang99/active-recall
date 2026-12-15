@@ -182,7 +182,7 @@ export function ShareDialog({ target, name, count, size, variant, label = '공�
             </div>
             <div>
               <Label htmlFor="share-message" className="block">메시지 (선택)</Label>
-              <Textarea id="share-message" className="mt-1" rows={2} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="함께 보낼 말" />
+              <Textarea id="share-message" className="mt-1" rows={2} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="함께 보낼 말 (Enter 보내기 · Shift+Enter 줄바꿈)" />
             </div>
             <ul className="space-y-1 rounded-md bg-muted/60 px-3 py-2 text-[12px] text-ink-2">
               <li>· 지금 내용 그대로 복사해서 보냅니다. 보낸 뒤에 고쳐도 상대에게는 반영되지 않습니다.</li>

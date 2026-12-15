@@ -1,5 +1,6 @@
 'use client';
 import { focusAnswerInput } from '@/lib/answer-focus';
+import { ENTER_HINT } from '@/lib/enter-submit';
 import { Check, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { PublicQuestion } from '@recall/contracts';
@@ -24,10 +25,10 @@ export function RecallCard({ question, value, onChange, onSubmit, phase, grade, 
     <div className="space-y-3">
       {!revealed ? (
         <>
-          <Textarea ref={ref} value={text} disabled={readOnly} rows={3} placeholder={auto ? '답을 입력하고 ⌘/Ctrl+Enter 로 제출 (Space: 바로 뒷면 보기)' : '떠올린 내용을 적어두면 뒷면과 비교하기 좋습니다 (선택). Space: 뒷면 보기'} aria-label="회상 답안" className="text-base"
+          <Textarea ref={ref} value={text} disabled={readOnly} rows={3} placeholder={auto ? `답을 입력하세요. ${ENTER_HINT}` : `떠올린 내용을 적어보세요 (선택). ${ENTER_HINT}`} aria-label="회상 답안" className="text-base"
             onChange={(e) => onChange({ type: 'recall_card', text: e.target.value, selfCorrect })}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit(); } }} />
-          <p className="text-[12px] text-ink-3">{auto ? '인정 답안과 문자열 비교로 자동 채점됩니다.' : '자동 채점 없음 — 뒷면을 보고 스스로 맞았는지 표시합니다.'}</p>
+            onSubmitEnter={() => onSubmit()} />
+          <p className="text-[12px] text-ink-3">{auto ? '인정 답안과 문자열 비교로 자동 채점됩니다.' : '적어서 제출하면 AI 계정이 연결된 경우 AI가 뒷면과 비교해 맞았는지 표시합니다. 연결이 없으면 뒷면을 보고 직접 표시합니다.'}</p>
         </>
       ) : (
         <>

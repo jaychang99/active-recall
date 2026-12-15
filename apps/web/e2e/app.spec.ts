@@ -56,7 +56,7 @@ test.describe('app surfaces', () => {
     await expect(page.getByTestId('issues')).toContainText('net-q001');
     await page.getByTestId('load-example').click();
     await page.getByTestId('import-textarea').focus();
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('report')).toContainText('동일 8');
   });
 

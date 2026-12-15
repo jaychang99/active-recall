@@ -1,5 +1,6 @@
 'use client';
 import { focusAnswerInput } from '@/lib/answer-focus';
+import { ENTER_HINT } from '@/lib/enter-submit';
 import { useEffect, useRef } from 'react';
 import type { EssayQuestion, PublicQuestion } from '@recall/contracts';
 import { Textarea } from '@/components/ui/input';
@@ -31,18 +32,13 @@ export function Essay({ question, value, onChange, onSubmit, phase, answerKey, r
         value={text}
         disabled={revealed || readOnly}
         rows={6}
-        placeholder="자유롭게 서술하세요. ⌘/Ctrl+Enter 로 제출 (Enter는 줄바꿈)"
+        placeholder={`자유롭게 서술하세요. ${ENTER_HINT}`}
         aria-label="서술형 답안"
         className="text-base"
         onChange={(e) => onChange({ type: 'essay', text: e.target.value, selfScores })}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            onSubmit();
-          }
-        }}
+        onSubmitEnter={() => onSubmit()}
       />
-      {!revealed ? <p className="text-[12px] text-ink-3">서술형은 자동 채점되지 않습니다. 제출 후 모범답안과 루브릭으로 직접 채점합니다. 최대 {question.answer.maxScore}점</p> : null}
+      {!revealed ? <p className="text-[12px] text-ink-3">제출하면 AI 계정이 연결된 경우 루브릭으로 자동 채점해 점수를 채웁니다. 연결이 없으면 모범답안과 루브릭으로 직접 채점합니다. 최대 {question.answer.maxScore}점</p> : null}
       {revealed && key ? (
         <div className="space-y-3">
           <EssayModelAnswer modelAnswer={key.modelAnswer ?? ''} segments={key.modelAnswerSegments} rubric={rubric} view={view} onViewChange={setView} />

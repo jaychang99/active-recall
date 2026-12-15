@@ -13,6 +13,7 @@ import { Panel } from '@/components/ui/misc';
 import { TYPE_LABEL, cn, copyToClipboard } from '@/lib/utils';
 import { DEFAULT_TARGET, ImportTargetPanel, applyTarget, readJsonDeck, targetProblems, type ImportTarget } from './import-target';
 import { schemaText } from '@/lib/prompt-bundle';
+import { isSubmitEnter } from '@/lib/enter-submit';
 import exampleBatch from '../../../../examples/example-question-batch.json';
 
 type Strategy = 'upsert' | 'add_only' | 'replace_deck';
@@ -113,7 +114,7 @@ export function SingleImport() {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="flex flex-wrap items-center gap-2 lg:col-span-2" data-testid="import-actions">
-        <Button loading={validateAndCommit.isPending} loadingLabel="검증 + 저장 중…" variant="primary" size="lg" className="max-sm:w-full" onClick={() => validateAndCommit.mutate()} disabled={!text.trim() || busy || !!report || targetIssues.length > 0} data-testid="validate-and-commit-btn" title="검증을 통과하면 바로 가져옵니다 (⌘/Ctrl+Enter)"><Zap className="h-4 w-4" /> 검증 + 가져오기 (원클릭)</Button>
+        <Button loading={validateAndCommit.isPending} loadingLabel="검증 + 저장 중…" variant="primary" size="lg" className="max-sm:w-full" onClick={() => validateAndCommit.mutate()} disabled={!text.trim() || busy || !!report || targetIssues.length > 0} data-testid="validate-and-commit-btn" title="검증을 통과하면 바로 가져옵니다 (입력창에서 Enter)"><Zap className="h-4 w-4" /> 검증 + 가져오기 (원클릭)</Button>
         <Button loading={validate.isPending} onClick={() => validate.mutate()} disabled={!text.trim() || busy || targetIssues.length > 0} data-testid="validate-btn"><CheckCircle2 className="h-4 w-4" /> {validate.isPending ? '검증 중…' : '검증'}</Button>
         <Button loading={commit.isPending} onClick={() => commit.mutate()} disabled={!plan?.ok || busy || !!report} data-testid="commit-btn"><Play className="h-4 w-4" /> {commit.isPending ? '저장 중…' : '가져오기 확정'}</Button>
         <span className="ml-auto text-[12px] text-ink-3 tabular">{(new TextEncoder().encode(text).length / 1024).toFixed(1)} KB · 한도 5 MB / 1,000문항</span>
@@ -136,11 +137,11 @@ export function SingleImport() {
           <textarea
             value={text}
             onChange={(e) => { setText(e.target.value); setPlan(null); setReport(null); setClientIssues(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim() && !report && !busy) { e.preventDefault(); validateAndCommit.mutate(); } }}
+            onKeyDown={(e) => { if (!isSubmitEnter(e.nativeEvent)) return; e.preventDefault(); if (text.trim() && !report && !busy) validateAndCommit.mutate(); }}
             spellCheck={false}
             aria-label="JSON 입력"
             readOnly={busy} data-testid="import-textarea"
-            placeholder={'{\n  "schemaVersion": "1.0.0",\n  "deck": { ... },\n  "questions": [ ... ]\n}\n\n여기에 붙여넣거나 .json 파일을 끌어다 놓으세요.'}
+            placeholder={'{\n  "schemaVersion": "1.0.0",\n  "deck": { ... },\n  "questions": [ ... ]\n}\n\n여기에 붙여넣거나 .json 파일을 끌어다 놓으세요.\nEnter 가져오기 · Shift+Enter 줄바꿈'}
             className="h-[min(420px,45svh)] min-h-56 w-full resize-y rounded-lg bg-elevated p-3 sm:p-4 font-mono text-[13px] leading-relaxed outline-none"
           />
         </div>
@@ -205,7 +206,7 @@ export function SingleImport() {
               <ol className="mt-2 list-decimal space-y-1 pl-5">
                 <li>상단 <strong>LLM 프롬프트</strong> 버튼으로 프롬프트+스키마를 복사해 LLM에 붙여넣고 자료(PDF·교안·주제)를 첨부합니다.</li>
                 <li>LLM이 출력한 JSON 전체를 입력창에 붙여넣습니다. <strong>가져올 위치</strong>에 JSON의 덱·과목이 기본값으로 뜨며, 기존 덱·과목을 고르거나 새로 만들어 바꿀 수 있습니다.</li>
-                <li>상단 <strong>검증 + 가져오기 (원클릭)</strong> 또는 입력창에서 ⌘/Ctrl+Enter를 누르면 검증을 통과할 때만 바로 저장됩니다. 같은 JSON을 다시 가져와도 중복되지 않습니다.</li>
+                <li>상단 <strong>검증 + 가져오기 (원클릭)</strong> 또는 입력창에서 Enter를 누르면 (줄바꿈은 Shift+Enter) 검증을 통과할 때만 바로 저장됩니다. 같은 JSON을 다시 가져와도 중복되지 않습니다.</li>
                 <li>변경 내용을 먼저 보려면 <strong>검증</strong>으로 미리보기를 확인한 뒤 <strong>가져오기 확정</strong>을 누르세요.</li>
               </ol>
             </details>

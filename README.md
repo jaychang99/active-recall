@@ -47,7 +47,7 @@ Deck and subject lists show the most recently reviewed items first (effective re
 | Key | Before submit | After reveal |
 |---|---|---|
 | `1`–`9` | choose option (TF: 1 = O, 2 = X) | `1`–`4` = Again / Hard / Good / Easy |
-| `Enter` | submit (textarea: newline; `⌘/Ctrl+Enter` submits) | — (`N` = next when auto-advance is off) |
+| `Enter` | submit (textarea too; `Shift+Enter` = newline) | — (`N` = next when auto-advance is off) |
 | `Space` | reveal without answering | toggle explanation |
 | `E` | — | toggle explanation |
 | `U` | undo last rating (restores FSRS state + log) | same |
