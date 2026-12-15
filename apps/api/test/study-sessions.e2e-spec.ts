@@ -85,4 +85,14 @@ describe('shared study sessions (reload, tabs, devices)', () => {
     await ctx.as('b').patch(`/study/sessions/${a.session.id}/position`).send({ position: 1 }).expect(404);
     await ctx.as('b').post('/study/sessions/open').send({ scope: deckId, mode: 'browse' }).expect(404); // not their deck
   });
+
+  it('an opened answer can go back to editing (답안 이어 쓰기), only by its owner', async () => {
+    const a = (await ctx.api.post('/study/sessions/open').send({ scope: deckId, mode: 'practice', limit: 1000 }).expect(201)).body;
+    const sid = a.session.id;
+    await ctx.api.put(`/study/sessions/${sid}/items/1/state`).send({ answerPayload: { type: 'essay', text: 'half a sent' }, revealedBeforeAnswer: false, hintUsed: true }).expect(200);
+    await ctx.as('b').delete(`/study/sessions/${sid}/items/1/state`).expect(404);
+    await ctx.api.delete(`/study/sessions/${sid}/items/1/state`).expect(200);
+    const item = (await ctx.api.get(`/study/sessions/${sid}/state`).expect(200)).body.items[1];
+    expect(item).toMatchObject({ phase: null, answerPayload: null, revealedBeforeAnswer: false, hintUsed: true });
+  });
 });

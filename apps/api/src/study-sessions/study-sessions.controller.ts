@@ -68,6 +68,10 @@ export class StudySessionsController {
     return this.sessions.setItemState(user.id, id, position, dto);
   }
 
+  @Delete(':id/items/:position/state') reopen(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('position', ParseIntPipe) position: number) {
+    return this.sessions.clearItemState(user.id, id, position);
+  }
+
   @Patch(':id/items/:position') skip(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('position', ParseIntPipe) position: number, @Body() dto: SkipDto) {
     return this.sessions.setSkipped(user.id, id, position, dto.skipped);
   }

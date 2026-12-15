@@ -1,6 +1,6 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Eye, Flag, History, Info, Lightbulb, PauseCircle, SkipForward, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, Flag, History, Info, Lightbulb, PauseCircle, PenLine, SkipForward, Undo2 } from 'lucide-react';
 import Link from '@/components/ui/navigation-link';
 import { Markdown } from '@/components/questions/markdown';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -420,6 +420,24 @@ export function StudyScreen({ params }: { params: StudyParams }) {
     gradeMut.mutate({ payload: hasAnswer(answer) ? answer : null, revealed: true });
   }, [phase, item, answer, gradeMut]);
 
+  // An essay submitted by accident (Enter mid-sentence) goes back to editing with its text kept. Only before a
+  // rating and only for a real submission (not 정답 공개); the self/AI scores are dropped and re-made on the next submit.
+  const canResume = phase === 'submitted' && !revealedBeforeAnswer && item?.question.type === 'essay' && answer?.type === 'essay';
+  const resumeAnswer = useCallback(() => {
+    if (!canResume || !item || answer?.type !== 'essay') return;
+    const key = keyOf(item);
+    const draft: AnswerPayload = { type: 'essay', text: answer.text };
+    setPhase('answering');
+    setAnswer(draft);
+    setGrade(null);
+    setMetaRevealedFor(null);
+    submitLock.current = false;
+    touch(key);
+    setMemos((m) => (m[key] ? { ...m, [key]: { phase: 'answering', answer: draft, grade: null, revealedBeforeAnswer: false, hintUsed, hint } } : m));
+    // The session's other devices (and a reload) must not restore the opened result.
+    if (session) api(`/study/sessions/${session.id}/items/${item.position}/state`, { method: 'DELETE' }).catch(() => {});
+  }, [canResume, item, answer, hintUsed, hint, session]);
+
   const next = useCallback((opts?: { appended?: boolean }) => {
     const target = pickNext(!!opts?.appended);
     if (target < index) toast('건너뛴 문제로 돌아갑니다', { description: `${target + 1}번 문제` });
@@ -703,6 +721,7 @@ export function StudyScreen({ params }: { params: StudyParams }) {
       { keys: 'i', description: '카드 정보', group: '학습', handler: () => setShowInfo((v) => !v) },
       { keys: 'v', description: '메타데이터 모두 가리기 / 보이기', group: '학습', handler: () => { meta.toggleAll(); } },
       { keys: 'b', description: '서술형 모범답안: 기본 / 문장별 배점', group: '학습', handler: () => (item?.type === 'essay' && phase !== 'answering' ? (essayView.toggle(), undefined) : false) },
+      { keys: 'w', description: '서술형 답안 이어 쓰기 (제출 후, 평가 전)', group: '학습', handler: () => (canResume ? (resumeAnswer(), undefined) : false) },
       { keys: 's', description: '건너뛰기 (내일까지 묻기)', group: '학습', handler: () => (item && !unrated ? (cardMut.mutate({ action: 'bury' }), undefined) : false) },
       { keys: 'Escape', allowInEditable: true, description: '입력창 나가기 / 닫기', group: '학습', handler: (e) => {
         // Leaving the answer field hands ←/→ back to card navigation.
@@ -810,6 +829,12 @@ export function StudyScreen({ params }: { params: StudyParams }) {
         {phase !== 'answering' && grade ? (
           <div className="space-y-4" data-testid="result">
             <Verdict grade={grade.grade} revealedBeforeAnswer={revealedBeforeAnswer} />
+            {canResume ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="resume-answer">
+                <Button size="sm" variant="secondary" onClick={resumeAnswer} kbd={shortcutsOn ? 'W' : undefined}><PenLine className="h-4 w-4" /> 답안 이어 쓰기</Button>
+                <span className="text-[12px] text-ink-3">실수로 제출했다면 답안을 고쳐 다시 제출하세요. 점수는 다시 제출할 때 새로 매깁니다.</span>
+              </div>
+            ) : null}
             {item.question.type === 'essay' && !revealedBeforeAnswer && answer?.type === 'essay' ? (
               <AiGradePanel
                 key={`ai-grade:${cardKey}`}

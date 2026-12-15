@@ -149,6 +149,15 @@ export class StudySessionsService {
     return { sessionId, position, phase: 'submitted' };
   }
 
+  /** A submitted essay went back to editing ("답안 이어 쓰기"): the entry is unopened again, so no device restores the result. */
+  async clearItemState(userId: string, sessionId: string, position: number) {
+    await this.owned(userId, sessionId);
+    const row = await this.item(userId, sessionId, position);
+    await this.prisma.studySessionItem.update({ where: { id: row.id, userId }, data: { phase: null, answerPayloadJson: Prisma.JsonNull, revealedBeforeAnswer: false } });
+    await this.prisma.studySession.update({ where: { id: sessionId, userId }, data: { lastActiveAt: new Date() } });
+    return { sessionId, position, phase: null };
+  }
+
   async setSkipped(userId: string, sessionId: string, position: number, skipped: boolean) {
     await this.owned(userId, sessionId);
     const row = await this.item(userId, sessionId, position);
