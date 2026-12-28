@@ -1,0 +1,676 @@
+/* ===========================================================================
+   Glass mode — iOS 26/27 "Liquid Glass" for Recall Studio
+   ---------------------------------------------------------------------------
+   Opt-in (Settings → 화면 → 글래스 모드), per browser. Every rule is scoped to
+   html[data-glass]; with the attribute absent the app looks exactly as before.
+
+   Apple's rules this follows (HIG › Materials, iOS 27):
+   - Liquid Glass is the functional layer only: bars, sidebar, menus, popovers,
+     alerts/sheets, floating toolbars, prominent controls. The content layer
+     (cards, lists, forms) uses standard materials (frosted, no lensing).
+   - No glass on glass: content-layer cards are materials, not glass.
+   - Regular variant (text-heavy: sidebar, menus, alerts) is more frosted than
+     the clear variant (bars and buttons).
+   - iOS 27: one slider from clear to fully tinted (--lg-t 0 → 1, default 0.5),
+     a darker contour edge, brighter specular highlights, and a uniform toolbar
+     once content scrolls under the top bar.
+   - Reduce Transparency / Increase Contrast / Reduce Motion are honoured.
+
+   Optics: edge lensing = SVG displacement filters built per surface size by
+   components/glass/glass-engine.tsx (Chromium; others keep the frost). The
+   specular rim is a pair of directional inset shadows whose direction follows
+   --lg-angle (pointer / device tilt), so it never scrolls with content.
+   =========================================================================== */
+
+@property --lg-t { syntax: '<number>'; inherits: true; initial-value: 0.5; }
+@property --lg-angle { syntax: '<angle>'; inherits: true; initial-value: -34deg; }
+@property --lg-frost { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --lg-dispersion { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+/* ---------------------------------------------------------------------------
+   Tokens: iOS system palette (grouped backgrounds, fills, labels, separators)
+   + the glass/material mix driven by --lg-t.
+--------------------------------------------------------------------------- */
+html[data-glass] {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro', 'Apple SD Gothic Neo', 'Pretendard Variable', Pretendard, system-ui, 'Noto Sans KR', 'Segoe UI', Roboto, sans-serif;
+
+  --bg: #f2f2f7;
+  --bg-rgb: 242 242 247;
+  --bg-elevated: rgb(255 255 255 / calc(0.6 + 0.38 * var(--lg-t)));
+  --bg-sunken: rgb(118 118 128 / 0.12);
+  --bg-muted: rgb(118 118 128 / 0.1);
+  --ink: #000000;
+  --ink-rgb: 0 0 0;
+  --ink-2: #3a3a3e;
+  --ink-3: #5f5f64;
+  --line: rgb(60 60 67 / 0.17);
+  --line-strong: rgb(60 60 67 / 0.32);
+  --accent-rgb: 15 118 110;
+  --fill: rgb(118 118 128 / 0.12);
+  --fill-strong: rgb(118 118 128 / 0.2);
+  --switch-on: #34c759;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 32px -14px rgb(0 0 0 / 0.16);
+  --radius: 12px;
+  --radius-lg: 24px;
+
+  /* Liquid Glass */
+  --lg-tint: 255 255 255;
+  --lg-fill-clear: calc(0.05 + 0.86 * var(--lg-t) * var(--lg-t));
+  --lg-fill-regular: calc(0.36 + 0.58 * var(--lg-t));
+  --lg-frost-clear: calc(0.8px + 10px * var(--lg-t));
+  --lg-frost-regular: calc(6px + 14px * var(--lg-t));
+  --lg-sat: 1.9;
+  --lg-bright: 1.06;
+  --lg-spec: calc(0.95 - 0.3 * var(--lg-t));
+  --lg-edge: 0.13;
+  --lg-sheen: linear-gradient(180deg, rgb(255 255 255 / calc(0.22 - 0.14 * var(--lg-t))) 0%, rgb(255 255 255 / 0) 42%);
+  --lg-lx: sin(var(--lg-angle));
+  --lg-ly: calc(-1 * cos(var(--lg-angle)));
+  --lg-shadow:
+    inset calc(-1.25px * var(--lg-lx)) calc(-1.25px * var(--lg-ly)) 0.75px -0.25px rgb(255 255 255 / var(--lg-spec)),
+    inset calc(1px * var(--lg-lx)) calc(1px * var(--lg-ly)) 0.75px -0.25px rgb(255 255 255 / calc(var(--lg-spec) * 0.45)),
+    inset calc(-7px * var(--lg-lx)) calc(-7px * var(--lg-ly)) 14px -9px rgb(255 255 255 / calc(var(--lg-spec) * 0.55)),
+    inset 0 0 18px -6px rgb(255 255 255 / calc(0.35 - 0.2 * var(--lg-t))),
+    0 0 0 0.5px rgb(0 0 0 / var(--lg-edge)),
+    0 1px 2px rgb(0 0 0 / 0.05),
+    0 12px 36px -10px rgb(0 0 0 / 0.2);
+
+  /* Standard materials (content layer) */
+  --mat-tint: 255 255 255;
+  --mat-a: calc(0.52 + 0.46 * var(--lg-t));
+  --mat-blur: calc(30px - 10px * var(--lg-t));
+
+  /* Motion: spring curves (critically under-damped, ~iOS defaults). Browsers without linear() keep the fallbacks. */
+  --lg-ease: cubic-bezier(0.2, 0.9, 0.25, 1.08);
+  --lg-spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+  --lg-spring-soft: linear(0, 0.032 1.6%, 0.13 3.4%, 0.468 9%, 0.721 14.1%, 0.871 18.7%, 0.962 23.4%, 1.012 28.4%, 1.031 32.3%, 1.035 36.7%, 1.025 43.5%, 1.005 55%, 0.998 66.2%, 1);
+
+  background-color: var(--bg);
+  /* Fallback wallpaper when WebGL is unavailable; the canvas covers it otherwise. */
+  background-image:
+    radial-gradient(60vmax 50vmax at 12% 8%, rgb(166 227 217 / 0.75), transparent 70%),
+    radial-gradient(55vmax 45vmax at 88% 18%, rgb(180 200 251 / 0.7), transparent 70%),
+    radial-gradient(50vmax 50vmax at 70% 92%, rgb(243 194 222 / 0.55), transparent 70%),
+    radial-gradient(45vmax 40vmax at 8% 88%, rgb(255 220 171 / 0.55), transparent 70%);
+  background-attachment: fixed;
+}
+
+html.dark[data-glass] {
+  --bg: #000000;
+  --bg-rgb: 0 0 0;
+  --bg-elevated: rgb(28 28 30 / calc(0.55 + 0.42 * var(--lg-t)));
+  --bg-sunken: rgb(118 118 128 / 0.24);
+  --bg-muted: rgb(118 118 128 / 0.18);
+  --ink: #ffffff;
+  --ink-rgb: 255 255 255;
+  --ink-2: #d6d6db;
+  --ink-3: #a1a1a8;
+  --line: rgb(84 84 88 / 0.5);
+  --line-strong: rgb(120 120 128 / 0.55);
+  --accent-rgb: 53 181 169;
+  --fill: rgb(118 118 128 / 0.24);
+  --fill-strong: rgb(118 118 128 / 0.36);
+  --switch-on: #30d158;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 34px -14px rgb(0 0 0 / 0.7);
+
+  --lg-tint: 34 34 38;
+  --lg-fill-clear: calc(0.08 + 0.84 * var(--lg-t) * var(--lg-t));
+  --lg-fill-regular: calc(0.42 + 0.52 * var(--lg-t));
+  --lg-sat: 1.7;
+  --lg-bright: 0.92;
+  --lg-spec: calc(0.62 - 0.22 * var(--lg-t));
+  --lg-edge: 0.6;
+  --lg-sheen: linear-gradient(180deg, rgb(255 255 255 / calc(0.09 - 0.06 * var(--lg-t))) 0%, rgb(255 255 255 / 0) 40%);
+  --lg-shadow:
+    inset calc(-1.25px * var(--lg-lx)) calc(-1.25px * var(--lg-ly)) 0.75px -0.25px rgb(255 255 255 / var(--lg-spec)),
+    inset calc(1px * var(--lg-lx)) calc(1px * var(--lg-ly)) 0.75px -0.25px rgb(255 255 255 / calc(var(--lg-spec) * 0.4)),
+    inset calc(-7px * var(--lg-lx)) calc(-7px * var(--lg-ly)) 14px -9px rgb(255 255 255 / calc(var(--lg-spec) * 0.35)),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
+    0 0 0 0.5px rgb(0 0 0 / var(--lg-edge)),
+    0 2px 4px rgb(0 0 0 / 0.3),
+    0 14px 40px -10px rgb(0 0 0 / 0.65);
+
+  --mat-tint: 28 28 30;
+  --mat-a: calc(0.5 + 0.47 * var(--lg-t));
+
+  background-image:
+    radial-gradient(60vmax 50vmax at 12% 8%, rgb(15 111 103 / 0.55), transparent 70%),
+    radial-gradient(55vmax 45vmax at 88% 18%, rgb(28 58 155 / 0.5), transparent 70%),
+    radial-gradient(50vmax 50vmax at 70% 92%, rgb(91 36 128 / 0.45), transparent 70%),
+    radial-gradient(45vmax 40vmax at 8% 88%, rgb(122 66 17 / 0.35), transparent 70%);
+}
+
+html[data-glass] body { background: transparent; }
+
+/* Wallpaper canvas (GlassWallpaper): fixed under everything, fades in once the first frame is drawn. */
+.lg-wallpaper {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+.lg-wallpaper[data-ready] { opacity: 1; }
+
+/* ---------------------------------------------------------------------------
+   Typography: SF Pro (Apple SD Gothic Neo for Hangul) where available, large titles.
+--------------------------------------------------------------------------- */
+html[data-glass] main h1.text-xl {
+  font-size: 2.125rem;
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+/* SF Pro sets wider than Pretendard: keep key hints on one line. */
+html[data-glass] kbd.kbd { white-space: nowrap; flex-shrink: 0; }
+html[data-glass] main h1.text-xl + p { font-size: 0.9375rem; margin-top: 0.375rem; }
+@media (max-width: 767px) {
+  html[data-glass] main h1.text-xl { font-size: 1.875rem; }
+}
+
+/* ---------------------------------------------------------------------------
+   Content layer: standard materials (frosted, no lensing).
+   :where() keeps these at low specificity so functional-layer glass wins on overlap.
+--------------------------------------------------------------------------- */
+html[data-glass] :where([data-lg="material"], .rounded-lg.bg-elevated, .rounded-xl.bg-elevated) {
+  background-color: rgb(var(--mat-tint) / var(--mat-a));
+  -webkit-backdrop-filter: blur(var(--mat-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--mat-blur)) saturate(1.8);
+  border-color: rgb(var(--ink-rgb) / 0.06);
+  box-shadow: var(--shadow), inset 0 0.5px 0 rgb(255 255 255 / calc(0.5 - 0.35 * var(--lg-t)));
+}
+html.dark[data-glass] :where([data-lg="material"], .rounded-lg.bg-elevated, .rounded-xl.bg-elevated) {
+  border-color: rgb(255 255 255 / 0.07);
+  box-shadow: var(--shadow), inset 0 0.5px 0 rgb(255 255 255 / 0.08);
+}
+/* The danger panel keeps its red contour (a state, not chrome). */
+html[data-glass] [data-lg="material"][class*="border-bad"] { border-color: rgb(255 59 48 / 0.45); }
+html[data-glass] [data-lg="material"] > h2.text-\[13px\],
+html[data-glass] [data-lg="material"] > div > h2.text-\[13px\] { font-size: 0.9375rem; color: var(--ink); }
+
+/* ---------------------------------------------------------------------------
+   Functional layer: Liquid Glass.
+   Clear variant by default; text-heavy surfaces switch to the regular variant below.
+   :where() keeps the shared recipe at (0,1,1) so per-surface rules (primary tint, sidebar shape…) override it.
+--------------------------------------------------------------------------- */
+html[data-glass] :where(
+  [data-lg="glass"],
+  [data-lg="sidebar"],
+  [data-variant="primary"],
+  [data-radix-popper-content-wrapper] > *,
+  [role="dialog"],
+  [data-sonner-toast],
+  .study-actions[data-dock]
+) {
+  --lg-fill: var(--lg-fill-clear);
+  --lg-frost: var(--lg-frost-clear);
+  --lg-dispersion: 0.55;
+  background-color: rgb(var(--lg-tint) / var(--lg-fill));
+  background-image: var(--lg-sheen);
+  border-color: transparent;
+  -webkit-backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  box-shadow: var(--lg-shadow);
+}
+/* Chromium: real lensing (displacement + dispersion) replaces the plain frost. */
+html[data-glass][data-glass-lens] :where(
+  [data-lg="glass"],
+  [data-lg="sidebar"],
+  [data-variant="primary"],
+  [data-radix-popper-content-wrapper] > *,
+  [role="dialog"],
+  [data-sonner-toast],
+  .study-actions[data-dock]
+) {
+  -webkit-backdrop-filter: var(--lg-filter, blur(var(--lg-frost))) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  backdrop-filter: var(--lg-filter, blur(var(--lg-frost))) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+}
+
+/* Regular variant: more frost and fill behind text (HIG: alerts, sidebars, popovers, menus). */
+html[data-glass] :where([data-lg="sidebar"], [data-radix-popper-content-wrapper] > *, [role="dialog"], [data-sonner-toast], .study-actions[data-dock]) {
+  --lg-fill: var(--lg-fill-regular);
+  --lg-frost: var(--lg-frost-regular);
+  --lg-dispersion: 0.35;
+}
+
+/* Glass "comes to life" under the finger/cursor: a soft light that follows it. */
+html[data-glass] :is([data-variant]:not([data-variant="link"]), [data-lg="glass"], [role="tab"]):not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+html[data-glass] :is([data-variant]:not([data-variant="link"]), [data-lg="glass"], [role="tab"])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(110px circle at var(--lg-px, 50%) var(--lg-py, 50%), rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+  opacity: 0;
+  transition: opacity 360ms ease;
+}
+@media (hover: hover) {
+  html[data-glass] :is([data-variant="primary"], [data-lg="glass"]):hover::after { opacity: 0.45; }
+  html.dark[data-glass] :is([data-variant]:not([data-variant="link"]), [role="tab"]):hover::after { opacity: 0.18; }
+}
+html[data-glass] :is([data-variant]:not([data-variant="link"]):not(:disabled), [data-lg="glass"], [role="tab"]):active::after {
+  opacity: 1;
+  transition-duration: 0ms;
+}
+
+/* ---------------------------------------------------------------------------
+   Top bar: transparent, floating glass controls; iOS 27 scroll edge → uniform toolbar.
+--------------------------------------------------------------------------- */
+html[data-glass] [data-lg-bar] {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+html[data-glass] [data-lg-bar]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -26px 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(var(--bg-rgb) / calc(0.5 + 0.45 * var(--lg-t))) 0%, rgb(var(--bg-rgb) / calc(0.3 + 0.45 * var(--lg-t))) 62%, rgb(var(--bg-rgb) / 0) 100%);
+  -webkit-backdrop-filter: blur(calc(5px + 9px * var(--lg-t))) saturate(1.7);
+  backdrop-filter: blur(calc(5px + 9px * var(--lg-t))) saturate(1.7);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+html[data-glass][data-glass-scrolled] [data-lg-bar]::before { opacity: 1; }
+
+/* Grouped bar buttons: one capsule; standalone ones: circle / capsule. */
+html[data-glass] [data-lg-bar] [data-lg="glass"] { border-radius: 999px; }
+html[data-glass] [data-lg-bar] div[data-lg="glass"] { padding: 3px; gap: 2px; }
+html[data-glass] [data-lg="glass"] :is([data-variant="ghost"], a.rounded-md) { border-radius: 999px; }
+html[data-glass] [data-lg="glass"] [data-variant="ghost"] { color: var(--ink); }
+html[data-glass] [data-lg="glass"] [data-variant="ghost"]:active:not(:disabled) { scale: 1.14; opacity: 1; }
+html[data-glass] [data-lg-bar] [data-variant="ghost"][data-lg="glass"]:active:not(:disabled) { scale: 1.08; }
+
+/* App mark: a layered glass app icon (iOS 27 icon look). */
+html[data-glass] [data-lg-icon] {
+  border-radius: 29%;
+  background: radial-gradient(120% 90% at 30% 10%, rgb(255 255 255 / 0.42), rgb(255 255 255 / 0) 55%), linear-gradient(160deg, color-mix(in srgb, var(--accent) 72%, #7ee8dc) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 80%, #0a2f4a) 100%);
+  box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.7), inset 0 -1px 1px rgb(0 0 0 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 10px -2px rgb(var(--accent-rgb) / 0.5);
+}
+html[data-glass] [data-lg-icon] svg { filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25)); }
+
+/* ---------------------------------------------------------------------------
+   Sidebar: floating, inset glass panel (iPadOS 26/27); accent-tinted icons (iOS 27).
+--------------------------------------------------------------------------- */
+html[data-glass] [data-lg="sidebar"] {
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  height: auto;
+  width: calc(15rem - 14px);
+  border-radius: 26px;
+  border-width: 0;
+}
+@media (max-width: 767px) {
+  /* Drawer closed: slide fully past the inset gap and the shadow. */
+  html[data-glass] [data-lg="sidebar"].-translate-x-full { --tw-translate-x: calc(-100% - 32px); }
+  html[data-glass] [data-lg="sidebar"] { transition: translate 520ms var(--lg-ease); transition-timing-function: var(--lg-spring-soft); }
+}
+html[data-glass] [data-lg="sidebar"] nav :is(a, button) { border-radius: 18px; }
+html[data-glass] [data-lg="sidebar"] nav svg { color: var(--accent); }
+html[data-glass] [data-lg="sidebar"] nav a[aria-current="page"] {
+  background-color: rgb(var(--accent-rgb) / 0.16);
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+html[data-glass] [data-lg="sidebar"] nav a:not([aria-current="page"]):hover { background-color: var(--fill); }
+
+/* ---------------------------------------------------------------------------
+   Buttons. Content layer = iOS bordered / borderless capsules; primary = glass prominent (tinted Liquid Glass).
+--------------------------------------------------------------------------- */
+html[data-glass] [data-variant] {
+  border-radius: 999px;
+  transition: background-color 200ms ease, color 200ms ease, opacity 260ms ease, scale 520ms var(--lg-ease), box-shadow 200ms ease;
+  transition-timing-function: ease, ease, ease, var(--lg-spring), ease;
+}
+html[data-glass] [data-variant="link"] { border-radius: 6px; }
+html[data-glass] [data-variant="secondary"] {
+  background-color: var(--fill);
+  border-color: transparent;
+  color: var(--ink);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+}
+html[data-glass] [data-variant="secondary"]:hover:not(:disabled) { background-color: var(--fill-strong); }
+html[data-glass] [data-variant="ghost"]:hover:not(:disabled) { background-color: var(--fill); }
+html[data-glass] [data-variant="soft"] { background-color: rgb(var(--accent-rgb) / 0.15); color: var(--accent-soft-ink); filter: none; }
+html[data-glass] [data-variant="danger"] { background-color: rgb(255 59 48 / 0.13); color: var(--bad-ink); border-color: transparent; filter: none; }
+html[data-glass] :is([data-variant="secondary"], [data-variant="ghost"], [data-variant="soft"], [data-variant="danger"]):active:not(:disabled) {
+  opacity: 0.62;
+  transition-duration: 0ms;
+}
+html[data-glass] [data-variant="primary"] {
+  --lg-dispersion: 0.25;
+  background-color: rgb(var(--accent-rgb) / calc(0.88 + 0.1 * var(--lg-t)));
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0) 55%);
+  color: var(--accent-ink);
+  filter: none;
+}
+html[data-glass] [data-variant="primary"]:hover:not(:disabled) { filter: brightness(1.08) saturate(1.05); }
+html[data-glass] [data-variant="primary"]:active:not(:disabled) { scale: 1.045; filter: brightness(1.12); transition-duration: 200ms, 200ms, 260ms, 140ms, 200ms; }
+html[data-glass] [data-variant]:disabled {
+  background-color: var(--fill);
+  background-image: none;
+  color: var(--ink-3);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass] :is([data-variant="ghost"], [data-variant="link"]):disabled { background-color: transparent; }
+
+/* ---------------------------------------------------------------------------
+   Controls
+--------------------------------------------------------------------------- */
+/* Text fields: filled, borderless, rounded (iOS 26). */
+html[data-glass] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea).bg-elevated {
+  background-color: var(--fill);
+  border-color: transparent;
+  border-radius: 12px;
+  transition: box-shadow 200ms ease, background-color 200ms ease;
+}
+html[data-glass] :is(input, select, textarea).bg-elevated:focus-visible {
+  background-color: rgb(var(--mat-tint) / 0.9);
+  border-color: transparent;
+  outline: none;
+  box-shadow: 0 0 0 1.5px rgb(var(--accent-rgb) / 0.9), 0 0 0 5px rgb(var(--accent-rgb) / 0.18);
+}
+html[data-glass] select.bg-elevated { padding-inline-end: 1.75rem; }
+
+/* Switch: 51×31 iOS switch; the knob stretches and turns to clear glass while pressed (iOS 26). */
+html[data-glass] button[role="switch"] {
+  width: 51px;
+  height: 31px;
+  border: 0;
+  border-radius: 999px;
+  background-color: rgb(120 120 128 / 0.16);
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  transition: background-color 260ms ease;
+}
+/* Touch: the drawn switch stays 31px tall (iOS); the 44px hit area comes from an invisible pseudo-element. */
+html[data-glass] button[role="switch"] { min-height: 31px; }
+html[data-glass] button[role="switch"]::before { content: ''; position: absolute; inset: -6.5px -2px; }
+html.dark[data-glass] button[role="switch"] { background-color: rgb(120 120 128 / 0.32); }
+html[data-glass] button[role="switch"][data-state="checked"] { background-color: var(--switch-on); border-color: transparent; }
+html[data-glass] button[role="switch"] > span {
+  --lg-frost: 0.4px;
+  --lg-dispersion: 0.8;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 999px;
+  background-color: #fff;
+  translate: 0 0;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.15), 0 3px 1px rgb(0 0 0 / 0.06), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  transition: translate 560ms var(--lg-ease), width 420ms var(--lg-ease), background-color 220ms ease, box-shadow 220ms ease, scale 420ms var(--lg-ease);
+  transition-timing-function: var(--lg-spring), var(--lg-spring-soft), ease, ease, var(--lg-spring);
+}
+html[data-glass] button[role="switch"][data-state="checked"] > span { translate: 20px 0; }
+html[data-glass] button[role="switch"]:active:not(:disabled) > span {
+  width: 38px;
+  scale: 1.12;
+  background-color: rgb(255 255 255 / 0.16);
+  -webkit-backdrop-filter: blur(0.5px) saturate(1.8) brightness(1.1);
+  backdrop-filter: blur(0.5px) saturate(1.8) brightness(1.1);
+  box-shadow: var(--lg-shadow);
+}
+html[data-glass][data-glass-lens] button[role="switch"]:active:not(:disabled) > span {
+  backdrop-filter: var(--lg-filter, blur(0.5px)) saturate(1.8) brightness(1.1);
+}
+html[data-glass] button[role="switch"][data-state="checked"]:active:not(:disabled) > span { translate: 9px 0; }
+html[data-glass] button[role="switch"]:disabled { opacity: 0.45; }
+
+/* Checkboxes: round selection marks (Mail / Reminders). */
+html[data-glass] button[role="checkbox"] {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(var(--ink-rgb) / 0.28);
+  background-color: rgb(var(--mat-tint) / 0.6);
+  transition: background-color 180ms ease, border-color 180ms ease, scale 380ms var(--lg-spring);
+}
+html[data-glass] button[role="checkbox"]:active { scale: 0.88; }
+html[data-glass] button[role="checkbox"][data-state="checked"] { background-color: var(--accent); border-color: var(--accent); }
+html[data-glass] input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  border: 1.5px solid rgb(var(--ink-rgb) / 0.28);
+  background: rgb(var(--mat-tint) / 0.6) center / 70% no-repeat;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+html[data-glass] input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+}
+html[data-glass] input[type="checkbox"]:indeterminate {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
+}
+@media (pointer: coarse) {
+  html[data-glass] input[type="checkbox"] { width: 1.375rem; height: 1.375rem; }
+}
+
+/* Slider: 6px track filled with the tint; 38×24 capsule knob that turns into glass while dragged. */
+html[data-glass] input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 28px;
+  background: transparent;
+}
+html[data-glass] input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent) 0 var(--rs-range, 50%), rgb(120 120 128 / 0.22) var(--rs-range, 50%) 100%);
+}
+html[data-glass] input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 38px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0.5px 4px rgb(0 0 0 / 0.12), 0 6px 13px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  transition: scale 480ms var(--lg-ease), background-color 200ms ease, box-shadow 200ms ease;
+  transition-timing-function: var(--lg-spring), ease, ease;
+}
+html[data-glass] input[type="range"]:active::-webkit-slider-thumb {
+  scale: 1.3;
+  background: rgb(255 255 255 / 0.22);
+  box-shadow: inset 1px 1px 1px rgb(255 255 255 / 0.95), inset -1px -1px 1px rgb(255 255 255 / 0.45), inset 0 0 10px rgb(255 255 255 / 0.35), 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 8px 18px rgb(0 0 0 / 0.16);
+}
+html[data-glass] input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: rgb(120 120 128 / 0.22); }
+html[data-glass] input[type="range"]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--accent); }
+html[data-glass] input[type="range"]::-moz-range-thumb {
+  width: 38px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0.5px 4px rgb(0 0 0 / 0.12), 0 6px 13px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+}
+html[data-glass] input[type="range"]:active::-moz-range-thumb { background: rgb(255 255 255 / 0.3); }
+
+/* Tabs → segmented control. */
+html[data-glass] [role="tablist"] {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--fill);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+}
+html[data-glass] [role="tablist"] > [role="tab"] {
+  margin-bottom: 0;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.375rem 0.95rem;
+  color: var(--ink-2);
+  transition: background-color 220ms ease, color 220ms ease, box-shadow 220ms ease, scale 420ms var(--lg-ease);
+  transition-timing-function: ease, ease, ease, var(--lg-spring);
+}
+html[data-glass] [role="tablist"] > [role="tab"][aria-selected="true"] {
+  background-color: rgb(255 255 255 / 0.95);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+}
+html.dark[data-glass] [role="tablist"] > [role="tab"][aria-selected="true"] { background-color: rgb(99 99 102 / 0.95); }
+html[data-glass] [role="tablist"] > [role="tab"]:active { scale: 0.96; }
+
+/* ---------------------------------------------------------------------------
+   Overlays: alerts/sheets, menus, popovers, tooltips, toasts.
+--------------------------------------------------------------------------- */
+html[data-glass] [data-lg-overlay] {
+  background-color: rgb(0 0 0 / 0.2);
+  animation: lg-fade-in 260ms ease both;
+}
+html.dark[data-glass] [data-lg-overlay] { background-color: rgb(0 0 0 / 0.45); }
+html[data-glass] [role="dialog"] {
+  border-radius: 34px;
+  animation: lg-alert-in 560ms var(--lg-ease) both;
+  animation-timing-function: var(--lg-spring-soft);
+}
+html[data-glass] [role="dialog"] [aria-label="닫기"] {
+  border-radius: 999px;
+  padding: 0.375rem;
+  background-color: var(--fill);
+  color: var(--ink-2);
+}
+html[data-glass] [data-radix-popper-content-wrapper] > * {
+  border-radius: 22px;
+  transform-origin: var(--radix-popper-transform-origin);
+  animation: lg-morph-in 480ms var(--lg-ease) both;
+  animation-timing-function: var(--lg-spring);
+}
+/* Tooltips: small capsules, quick. */
+html[data-glass] [data-radix-popper-content-wrapper] > :is([data-state="delayed-open"], [data-state="instant-open"]) {
+  border-radius: 14px;
+  padding: 0.4rem 0.75rem;
+  color: var(--ink);
+  animation-duration: 320ms;
+}
+html[data-glass] [data-radix-popper-content-wrapper] [role="menuitem"] { border-radius: 14px; padding-block: 0.45rem; }
+html[data-glass] [data-radix-popper-content-wrapper] [role="menuitem"][data-highlighted] { background-color: var(--fill-strong); }
+html[data-glass] [data-radix-popper-content-wrapper] [role="separator"] { background-color: var(--line); margin-inline: 0.5rem; }
+
+/* Toasts (sonner): glass capsules; rich colours become a tint over the glass. */
+html[data-glass] [data-sonner-toaster] {
+  --normal-bg: rgb(var(--lg-tint) / var(--lg-fill-regular));
+  --normal-border: transparent;
+  --normal-text: var(--ink);
+  --success-bg: color-mix(in srgb, #34c759 16%, rgb(var(--lg-tint) / var(--lg-fill-regular)));
+  --success-border: transparent;
+  --error-bg: color-mix(in srgb, #ff3b30 15%, rgb(var(--lg-tint) / var(--lg-fill-regular)));
+  --error-border: transparent;
+  --warning-bg: color-mix(in srgb, #ff9500 16%, rgb(var(--lg-tint) / var(--lg-fill-regular)));
+  --warning-border: transparent;
+  --info-bg: color-mix(in srgb, #007aff 14%, rgb(var(--lg-tint) / var(--lg-fill-regular)));
+  --info-border: transparent;
+  --border-radius: 22px;
+}
+html[data-glass] [data-sonner-toast][data-styled="true"] { border-radius: 22px; box-shadow: var(--lg-shadow); }
+
+/* ---------------------------------------------------------------------------
+   Study / exam bottom actions: floating glass toolbar (iOS 26 bottom bar).
+--------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  html[data-glass] .study-actions {
+    --lg-fill: var(--lg-fill-regular);
+    --lg-frost: var(--lg-frost-regular);
+    --lg-dispersion: 0.35;
+    inset-inline: 8px;
+    bottom: max(8px, calc(env(safe-area-inset-bottom) - 12px));
+    border: 0;
+    border-radius: 30px;
+    padding: 0.75rem 0.875rem;
+    background-color: rgb(var(--lg-tint) / var(--lg-fill));
+    background-image: var(--lg-sheen);
+    -webkit-backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+    backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+    box-shadow: var(--lg-shadow);
+  }
+  html[data-glass][data-glass-lens] .study-actions {
+    backdrop-filter: var(--lg-filter, blur(var(--lg-frost))) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  }
+  html[data-glass] .study-actions[data-keyboard='true'] { padding-bottom: 0.625rem; }
+  html[data-glass] [data-study-root] { padding-bottom: calc(var(--study-actions-height, 160px) + 1rem + max(8px, env(safe-area-inset-bottom))); }
+}
+@media (min-width: 768px) {
+  html[data-glass] .study-actions[data-dock] {
+    bottom: 12px;
+    left: calc(var(--dock-left, 0px) + 8px);
+    width: calc(var(--dock-width, 100%) - 16px);
+    border: 0;
+    border-radius: 30px;
+    padding: 1rem 1.125rem;
+  }
+  html[data-glass] [data-study-root]:has(.study-actions[data-dock]) { padding-bottom: calc(var(--study-actions-height, 140px) + 2.25rem); }
+}
+
+/* ---------------------------------------------------------------------------
+   Motion
+--------------------------------------------------------------------------- */
+@keyframes lg-fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* Alerts settle in with a gentle overshoot. */
+@keyframes lg-alert-in {
+  from { opacity: 0; scale: 1.12; }
+  40% { opacity: 1; }
+  to { opacity: 1; scale: 1; }
+}
+/* Menus and popovers grow out of the control that opened them (glass morph). */
+@keyframes lg-morph-in {
+  from { opacity: 0; scale: 0.35; border-radius: 999px; }
+  35% { opacity: 1; }
+  to { opacity: 1; scale: 1; }
+}
+
+/* ---------------------------------------------------------------------------
+   Accessibility (HIG: these settings remove or modify glass effects)
+--------------------------------------------------------------------------- */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-glass] {
+    --lg-fill-clear: 0.94;
+    --lg-fill-regular: 0.97;
+    --mat-a: 0.98;
+    --bg-elevated: rgb(var(--mat-tint) / 0.98);
+  }
+  html[data-glass] [data-lg-bar]::before { background: rgb(var(--bg-rgb) / 0.96); }
+}
+@media (prefers-contrast: more) {
+  html[data-glass] {
+    --lg-fill-clear: calc(0.7 + 0.25 * var(--lg-t));
+    --lg-fill-regular: calc(0.85 + 0.12 * var(--lg-t));
+    --mat-a: 0.97;
+    --lg-edge: 0.55;
+    --line: rgb(var(--ink-rgb) / 0.35);
+    --ink-3: var(--ink-2);
+  }
+  html[data-glass] :where([data-lg="material"], .rounded-lg.bg-elevated, .rounded-xl.bg-elevated) { border-color: rgb(var(--ink-rgb) / 0.3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-glass] :is([role="dialog"], [data-radix-popper-content-wrapper] > *, [data-lg-overlay]) { animation: none; }
+  html[data-glass] *:active { scale: none !important; }
+}
+html[data-glass-still] :is([role="dialog"], [data-radix-popper-content-wrapper] > *) { animation-name: lg-fade-in; animation-duration: 200ms; }

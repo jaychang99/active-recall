@@ -38,7 +38,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, kbd, children, type = 'button', loading = false, loadingLabel, progress, disabled, ...props }, ref) => (
-  <button ref={ref} type={type} className={cn(buttonVariants({ variant, size }), loading && 'relative overflow-hidden', className)} {...props} disabled={disabled || loading} aria-busy={loading || undefined}>
+  <button ref={ref} type={type} data-variant={variant ?? 'secondary'} className={cn(buttonVariants({ variant, size }), loading && 'relative overflow-hidden', className)} {...props} disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading ? <Spinner /> : null}
     <span className={cn('inline-flex min-w-0 items-center justify-center gap-1.5', loading && '[&>svg]:hidden', loading && (size === 'icon' || size === 'iconSm') && 'sr-only')}>{loading && loadingLabel ? loadingLabel : children}</span>
     {kbd && !loading ? <kbd className="kbd ml-1 opacity-80" aria-hidden>{kbd}</kbd> : null}

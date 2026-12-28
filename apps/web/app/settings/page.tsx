@@ -19,6 +19,7 @@ import { PromptOptionsForm } from '@/components/prompt/prompt-options-form';
 import { PROMPT_DEFAULTS, changedKeys, resolvePromptOptions, toSavedDefaults } from '@/lib/prompt-options';
 import { META_KEYS, META_LABEL, META_SETTING, allPatch } from '@/components/questions/meta-mask';
 import { AiConnectionsPanel } from '@/components/settings/ai-connections-panel';
+import { GlassSettings } from '@/components/settings/glass-settings';
 
 function Row({ label, hint, children, id }: { label: string; hint?: string; children: React.ReactNode; id?: string }) {
   return (
@@ -114,6 +115,7 @@ export default function SettingsPage() {
         <Row label="테마" hint="바로 적용되고 이 브라우저에 저장됩니다 (저장 버튼과 무관)." id="theme">
           <Select id="theme" className="w-full" value={mounted ? (theme ?? 'light') : 'light'} onChange={(e) => setTheme(e.target.value)} aria-label="테마"><option value="light">라이트</option><option value="dark">다크</option><option value="system">시스템</option></Select>
         </Row>
+        <GlassSettings />
         <Row label="키보드 단축키" hint="끄면 숫자·Space·Enter 단축키가 동작하지 않습니다." id="shortcutsEnabled"><Switch id="shortcutsEnabled" checked={form.shortcutsEnabled ?? true} onCheckedChange={(v) => set('shortcutsEnabled', v)} aria-label="단축키" /></Row>
         <Row label="평가 버튼에 다음 간격 표시" hint="Anki처럼 Again/Hard/Good/Easy 아래 예상 간격을 보여줍니다." id="showIntervalPreview"><Switch id="showIntervalPreview" checked={form.showIntervalPreview ?? true} onCheckedChange={(v) => set('showIntervalPreview', v)} /></Row>
         <Row label="PC: 평가 버튼을 화면 하단에 고정" hint="켜면 PC에서 답을 제출하거나 정답을 공개하는 즉시 회상 난이도 버튼이 화면 맨 아래에서 올라와 붙어 있습니다. 스크롤하지 않고 바로 평가할 수 있습니다. 모바일은 원래 하단에 고정됩니다." id="dockActionsDesktop"><Switch id="dockActionsDesktop" checked={form.dockActionsDesktop ?? false} onCheckedChange={(v) => set('dockActionsDesktop', v)} data-testid="settings-dock-actions" /></Row>

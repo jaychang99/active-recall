@@ -48,7 +48,7 @@ export function Mark({ className }: { className?: string }) {
 export function Wordmark({ compact }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2 font-semibold tracking-tight">
-      <span className="grid h-7 w-7 place-items-center rounded-md bg-accent text-accent-ink"><Mark className="h-[18px] w-[18px]" /></span>
+      <span data-lg-icon="" className="grid h-7 w-7 place-items-center rounded-md bg-accent text-accent-ink"><Mark className="h-[18px] w-[18px]" /></span>
       {compact ? <span className="sr-only">Recall Studio</span> : 'Recall Studio'}
     </span>
   );
@@ -80,7 +80,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       {!focus ? (
-        <aside id="app-sidebar" data-testid="sidebar" className={cn('fixed inset-y-0 left-0 z-30 h-dvh w-60 shrink-0 overflow-y-auto overscroll-contain border-r border-line bg-sunken transition-transform md:translate-x-0', mobileNav ? 'translate-x-0' : '-translate-x-full')} aria-label="주 메뉴">
+        <aside id="app-sidebar" data-testid="sidebar" data-lg="sidebar" className={cn('fixed inset-y-0 left-0 z-30 h-dvh w-60 shrink-0 overflow-y-auto overscroll-contain border-r border-line bg-sunken transition-transform md:translate-x-0', mobileNav ? 'translate-x-0' : '-translate-x-full')} aria-label="주 메뉴">
           <div className="flex h-14 items-center gap-2 px-4">
             <Link href="/" className="rounded-md" onClick={() => setMobileNav(false)}><Wordmark /></Link>
           </div>
@@ -113,21 +113,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {mobileNav ? <button aria-label="메뉴 닫기" className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => setMobileNav(false)} /> : null}
 
       <div className={cn('flex min-w-0 flex-1 flex-col', !focus && 'md:pl-60')}>
-        <header className={cn('sticky top-0 z-10 flex h-14 items-center gap-1 border-b border-line bg-bg px-2 sm:gap-2 md:px-6', focus && 'h-12')}>
+        <header data-lg-bar="" className={cn('sticky top-0 z-10 flex h-14 items-center gap-1 border-b border-line bg-bg px-2 sm:gap-2 md:px-6', focus && 'h-12')}>
           {!focus ? (
             <>
-              <Button variant="ghost" size="icon" className="md:hidden" aria-label="메뉴 열기" aria-expanded={mobileNav} aria-controls="app-sidebar" onClick={() => setMobileNav(true)}>
+              <Button variant="ghost" size="icon" data-lg="glass" className="md:hidden" aria-label="메뉴 열기" aria-expanded={mobileNav} aria-controls="app-sidebar" onClick={() => setMobileNav(true)}>
                 <Menu className="h-4 w-4" />
               </Button>
               <Link href="/" className="rounded-md md:hidden"><Wordmark compact /></Link>
-              <Button variant="ghost" className="hidden text-ink-2 lg:inline-flex" onClick={() => setPaletteOpen(true)} aria-label="명령 팔레트 열기">
+              <Button variant="ghost" data-lg="glass" className="hidden text-ink-2 lg:inline-flex" onClick={() => setPaletteOpen(true)} aria-label="명령 팔레트 열기">
                 <Search className="h-4 w-4 text-ink-3" /> 덱·페이지 이동 <kbd className="kbd ml-1" aria-hidden>⌘K</kbd>
               </Button>
             </>
           ) : (
             <Link href="/" className="flex items-center gap-2 rounded-md text-sm font-semibold"><Mark className="h-5 w-5 text-accent" /> Recall Studio</Link>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+          <div data-lg="glass" className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1.5">
             {sharesPending && !focus ? (
               <Link href="/shares" aria-label={`받은 공유 ${sharesPending}건`} className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-muted hover:text-ink" data-testid="shares-inbox">
                 <Inbox className="h-4 w-4" />

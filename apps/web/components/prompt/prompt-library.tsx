@@ -52,7 +52,7 @@ export function PromptLibrary() {
                     <p className="mt-1 break-words text-[12px] text-ink-2">{item.optionsJson.sourceMode === 'general_knowledge' ? '일반 지식' : '제공된 자료'} · {item.optionsJson.numberOfQuestions === 'auto' ? '전체 범위' : `${item.optionsJson.numberOfQuestions}문항`} · 언어 {item.optionsJson.outputLanguage}</p>
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    <Link href={`/prompt?from=${encodeURIComponent(item.id)}`} className={buttonVariants({ size: 'sm' })} data-testid="prompt-snapshot-load">불러오기</Link>
+                    <Link href={`/prompt?from=${encodeURIComponent(item.id)}`} data-variant="secondary" className={buttonVariants({ size: 'sm' })} data-testid="prompt-snapshot-load">불러오기</Link>
                     <Button size="sm" variant="ghost" onClick={() => setEditor({ options: resolvePromptOptions(item.optionsJson), name: item.name, ...(kind === 'preset' ? { id: item.id } : {}) })}>{kind === 'history' ? '프리셋으로 저장' : '이름 변경'}</Button>
                     <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(item.id)} aria-label={`${item.name} 삭제`}>삭제</Button>
                   </div>
